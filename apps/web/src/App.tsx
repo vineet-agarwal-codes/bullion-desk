@@ -7,8 +7,9 @@ import type {
   ScripConfig,
   WsServerMessage,
 } from '@bullion-desk/shared';
-import { Crown, LayoutDashboard, LogOut, MessageCircle, ShieldCheck, Store } from 'lucide-react';
+import { Crown, LayoutDashboard, LogOut, MessageCircle, ShieldCheck, Store, Wrench } from 'lucide-react';
 import { api, getAuthToken, setAuthToken, WS_BASE } from './api';
+import { ArihantToolsHub } from './components/ArihantToolsHub';
 import { ClientBoard } from './components/ClientBoard';
 import { DealerDesk } from './components/DealerDesk';
 import { LoginView } from './components/LoginView';
@@ -19,7 +20,7 @@ import { WhatsAppSimulator } from './components/WhatsAppSimulator';
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [view, setView] = useState<'CLIENT' | 'DEALER' | 'WHATSAPP' | 'RISK'>('CLIENT');
+  const [view, setView] = useState<'CLIENT' | 'TOOLS' | 'DEALER' | 'WHATSAPP' | 'RISK'>('CLIENT');
   const [market, setMarket] = useState<MarketState | null>(null);
   const [scrips, setScrips] = useState<ScripConfig[]>([]);
   const [clients, setClients] = useState<ClientProfile[]>([]);
@@ -188,6 +189,19 @@ export function App() {
               )}
 
               <button
+                data-testid="nav-tools"
+                onClick={() => setView('TOOLS')}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  view === 'TOOLS'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Wrench className="h-3.5 w-3.5" />
+                Tools & KYC
+              </button>
+
+              <button
                 data-testid="nav-whatsapp"
                 onClick={() => setView('WHATSAPP')}
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
@@ -219,7 +233,7 @@ export function App() {
         freezeReason={market?.freezeReason ?? null}
       />
 
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 pb-24 md:pb-6">
         {view === 'CLIENT' && (
           <ClientBoard
             user={user}
@@ -230,6 +244,14 @@ export function App() {
             onSelectClient={setSelectedClientId}
             orders={orders}
             onOrderChanged={loadAll}
+          />
+        )}
+        {view === 'TOOLS' && (
+          <ArihantToolsHub
+            user={user}
+            tick={market?.tick ?? null}
+            quotes={market?.quotes ?? []}
+            selectedClientId={selectedClient?.id ?? ''}
           />
         )}
         {view === 'DEALER' && user.role === 'ADMIN' && (
@@ -250,6 +272,59 @@ export function App() {
           <RiskHedgeSuite clients={clients} tick={market?.tick ?? null} />
         )}
       </main>
+
+      {/* Mobile Bottom Navigation Bar (Arihant-style one-thumb switching) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 flex items-center justify-around border-t border-slate-800 bg-slate-950/95 backdrop-blur py-2 px-1">
+        <button
+          onClick={() => setView('CLIENT')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+            view === 'CLIENT' ? 'text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <Store className="h-4 w-4" />
+          <span>Rates</span>
+        </button>
+        <button
+          onClick={() => setView('TOOLS')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+            view === 'TOOLS' ? 'text-amber-400' : 'text-slate-400'
+          }`}
+        >
+          <Wrench className="h-4 w-4" />
+          <span>Tools & KYC</span>
+        </button>
+        {user.role === 'ADMIN' && (
+          <>
+            <button
+              onClick={() => setView('DEALER')}
+              className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+                view === 'DEALER' ? 'text-amber-400' : 'text-slate-400'
+              }`}
+            >
+              <LayoutDashboard className="h-4 w-4" />
+              <span>Desk</span>
+            </button>
+            <button
+              onClick={() => setView('RISK')}
+              className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+                view === 'RISK' ? 'text-sky-400' : 'text-slate-400'
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>Risk</span>
+            </button>
+          </>
+        )}
+        <button
+          onClick={() => setView('WHATSAPP')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+            view === 'WHATSAPP' ? 'text-emerald-400' : 'text-slate-400'
+          }`}
+        >
+          <MessageCircle className="h-4 w-4" />
+          <span>WhatsApp</span>
+        </button>
+      </nav>
     </div>
   );
 }

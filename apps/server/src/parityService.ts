@@ -1,0 +1,279 @@
+import { randomUUID } from 'node:crypto';
+import type Database from 'better-sqlite3';
+import type {
+  BankDetail,
+  DealerBroadcast,
+  DeliveryChargeItem,
+  KycSubmission,
+  RateAlert,
+  ScripQuote,
+} from '@bullion-desk/shared';
+
+export class ParityService {
+  constructor(private db: Database.Database) {}
+
+  listAlerts(clientId?: string): RateAlert[] {
+    const rows = (
+      clientId
+        ? this.db
+            .prepare('SELECT * FROM rate_alerts WHERE client_id = ? ORDER BY created_at DESC')
+            .all(clientId)
+        : this.db.prepare('SELECT * FROM rate_alerts ORDER BY created_at DESC').all()
+    ) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      clientId: String(r.client_id),
+      scripId: String(r.scrip_id),
+      scripCode: String(r.scrip_code),
+      targetRate: Number(r.target_rate),
+      direction: String(r.direction) as 'ABOVE' | 'BELOW',
+      triggered: Number(r.triggered) === 1,
+      triggeredAt: r.triggered_at ? Number(r.triggered_at) : null,
+      createdAt: Number(r.created_at),
+    }));
+  }
+
+  createAlert(input: {
+    clientId: string;
+    scripId: string;
+    scripCode: string;
+    targetRate: number;
+    direction: 'ABOVE' | 'BELOW';
+  }): RateAlert {
+    const alert: RateAlert = {
+      id: randomUUID(),
+      clientId: input.clientId,
+      scripId: input.scripId,
+      scripCode: input.scripCode,
+      targetRate: input.targetRate,
+      direction: input.direction,
+      triggered: false,
+      triggeredAt: null,
+      createdAt: Date.now(),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO rate_alerts (id, client_id, scrip_id, scrip_code, target_rate, direction, triggered, triggered_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?)`
+      )
+      .run(
+        alert.id,
+        alert.clientId,
+        alert.scripId,
+        alert.scripCode,
+        alert.targetRate,
+        alert.direction,
+        alert.createdAt
+      );
+    return alert;
+  }
+
+  deleteAlert(id: string, clientId?: string): boolean {
+    const res = clientId
+      ? this.db.prepare('DELETE FROM rate_alerts WHERE id = ? AND client_id = ?').run(id, clientId)
+      : this.db.prepare('DELETE FROM rate_alerts WHERE id = ?').run(id);
+    return res.changes > 0;
+  }
+
+  evaluateAlerts(quotes: ScripQuote[]): RateAlert[] {
+    const pending = this.db
+      .prepare('SELECT * FROM rate_alerts WHERE triggered = 0')
+      .all() as Array<Record<string, unknown>>;
+    if (pending.length === 0) return [];
+
+    const quoteMap = new Map(quotes.map((q) => [q.scripId, q]));
+    const now = Date.now();
+    const triggered: RateAlert[] = [];
+
+    for (const row of pending) {
+      const q = quoteMap.get(String(row.scrip_id));
+      if (!q) continue;
+      const dir = String(row.direction) as 'ABOVE' | 'BELOW';
+      const target = Number(row.target_rate);
+      const hit = dir === 'ABOVE' ? q.sellRate >= target : q.sellRate <= target;
+      if (hit) {
+        this.db
+          .prepare('UPDATE rate_alerts SET triggered = 1, triggered_at = ? WHERE id = ?')
+          .run(now, String(row.id));
+        triggered.push({
+          id: String(row.id),
+          clientId: String(row.client_id),
+          scripId: String(row.scrip_id),
+          scripCode: String(row.scrip_code),
+          targetRate: target,
+          direction: dir,
+          triggered: true,
+          triggeredAt: now,
+          createdAt: Number(row.created_at),
+        });
+      }
+    }
+    return triggered;
+  }
+
+  listBroadcasts(): DealerBroadcast[] {
+    const rows = this.db
+      .prepare('SELECT * FROM dealer_broadcasts ORDER BY created_at DESC LIMIT 30')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      title: String(r.title),
+      body: String(r.body),
+      category: String(r.category) as DealerBroadcast['category'],
+      createdAt: Number(r.created_at),
+    }));
+  }
+
+  createBroadcast(input: {
+    title: string;
+    body: string;
+    category: DealerBroadcast['category'];
+  }): DealerBroadcast {
+    const item: DealerBroadcast = {
+      id: randomUUID(),
+      title: input.title,
+      body: input.body,
+      category: input.category,
+      createdAt: Date.now(),
+    };
+    this.db
+      .prepare(
+        'INSERT INTO dealer_broadcasts (id, title, body, category, created_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(item.id, item.title, item.body, item.category, item.createdAt);
+    return item;
+  }
+
+  listBankDetails(): BankDetail[] {
+    const rows = this.db.prepare('SELECT * FROM bank_details').all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      bankName: String(r.bank_name),
+      accountName: String(r.account_name),
+      accountNumber: String(r.account_number),
+      ifsc: String(r.ifsc),
+      branch: String(r.branch),
+      upiId: r.upi_id ? String(r.upi_id) : null,
+      settlementNote: String(r.settlement_note),
+    }));
+  }
+
+  listDeliveryCharges(): DeliveryChargeItem[] {
+    const rows = this.db
+      .prepare('SELECT * FROM delivery_charges ORDER BY city, metal')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      city: String(r.city),
+      metal: String(r.metal) as 'GOLD' | 'SILVER',
+      chargeInr: Number(r.charge_inr),
+      estimatedHours: String(r.estimated_hours),
+    }));
+  }
+
+  listDeliveryDockets(clientId?: string) {
+    const rows = (
+      clientId
+        ? this.db
+            .prepare('SELECT * FROM rtgs_verifications WHERE client_id = ? ORDER BY created_at DESC')
+            .all(clientId)
+        : this.db.prepare('SELECT * FROM rtgs_verifications ORDER BY created_at DESC').all()
+    ) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      clientId: String(r.client_id),
+      amountInr: Number(r.amount_inr),
+      utrNumber: String(r.utr_number),
+      status: String(r.status),
+      deliveryToken: r.delivery_token ? String(r.delivery_token) : null,
+      barSerial: r.bar_serial ? String(r.bar_serial) : null,
+      measuredGrams: r.measured_grams ? Number(r.measured_grams) : null,
+      ewayBillNo: r.eway_bill_no ? String(r.eway_bill_no) : null,
+      createdAt: Number(r.created_at),
+    }));
+  }
+
+  getKyc(clientId: string): KycSubmission | null {
+    const r = this.db
+      .prepare('SELECT * FROM kyc_submissions WHERE client_id = ?')
+      .get(clientId) as Record<string, unknown> | undefined;
+    return r ? this.mapKyc(r) : null;
+  }
+
+  listKyc(): KycSubmission[] {
+    const rows = this.db
+      .prepare('SELECT * FROM kyc_submissions ORDER BY updated_at DESC')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapKyc(r));
+  }
+
+  upsertKyc(
+    clientId: string,
+    input: {
+      firmName: string;
+      gstin: string;
+      panNumber: string;
+      aadhaarLast4: string;
+      bankAccount: string;
+      ifsc: string;
+    }
+  ): KycSubmission {
+    const now = Date.now();
+    const existing = this.getKyc(clientId);
+    const id = existing?.id ?? randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO kyc_submissions (id, client_id, firm_name, gstin, pan_number, aadhaar_last4, bank_account, ifsc, status, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+         ON CONFLICT(client_id) DO UPDATE SET
+           firm_name = excluded.firm_name,
+           gstin = excluded.gstin,
+           pan_number = excluded.pan_number,
+           aadhaar_last4 = excluded.aadhaar_last4,
+           bank_account = excluded.bank_account,
+           ifsc = excluded.ifsc,
+           status = 'PENDING',
+           updated_at = excluded.updated_at`
+      )
+      .run(
+        id,
+        clientId,
+        input.firmName,
+        input.gstin,
+        input.panNumber,
+        input.aadhaarLast4,
+        input.bankAccount,
+        input.ifsc,
+        now
+      );
+    return this.getKyc(clientId)!;
+  }
+
+  updateKycStatus(id: string, status: 'PENDING' | 'VERIFIED' | 'REJECTED'): KycSubmission {
+    const now = Date.now();
+    const res = this.db
+      .prepare('UPDATE kyc_submissions SET status = ?, updated_at = ? WHERE id = ?')
+      .run(status, now, id);
+    if (res.changes === 0) throw new Error('KYC record not found');
+    const row = this.db
+      .prepare('SELECT * FROM kyc_submissions WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return this.mapKyc(row);
+  }
+
+  private mapKyc(r: Record<string, unknown>): KycSubmission {
+    return {
+      id: String(r.id),
+      clientId: String(r.client_id),
+      firmName: String(r.firm_name),
+      gstin: String(r.gstin),
+      panNumber: String(r.pan_number),
+      aadhaarLast4: String(r.aadhaar_last4),
+      bankAccount: String(r.bank_account),
+      ifsc: String(r.ifsc),
+      status: String(r.status) as KycSubmission['status'],
+      updatedAt: Number(r.updated_at),
+    };
+  }
+}

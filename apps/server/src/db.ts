@@ -120,6 +120,58 @@ export function initDatabase(dbPath: string = './bullion-desk.db'): Database.Dat
       client_id TEXT REFERENCES clients(id),
       phone TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS rate_alerts (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id),
+      scrip_id TEXT NOT NULL REFERENCES scrips(id),
+      scrip_code TEXT NOT NULL,
+      target_rate REAL NOT NULL,
+      direction TEXT NOT NULL,
+      triggered INTEGER NOT NULL DEFAULT 0,
+      triggered_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS dealer_broadcasts (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'CIRCULAR',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bank_details (
+      id TEXT PRIMARY KEY,
+      bank_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      account_number TEXT NOT NULL,
+      ifsc TEXT NOT NULL,
+      branch TEXT NOT NULL,
+      upi_id TEXT,
+      settlement_note TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS kyc_submissions (
+      id TEXT PRIMARY KEY,
+      client_id TEXT UNIQUE NOT NULL REFERENCES clients(id),
+      firm_name TEXT NOT NULL,
+      gstin TEXT NOT NULL,
+      pan_number TEXT NOT NULL,
+      aadhaar_last4 TEXT NOT NULL,
+      bank_account TEXT NOT NULL,
+      ifsc TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS delivery_charges (
+      id TEXT PRIMARY KEY,
+      city TEXT NOT NULL,
+      metal TEXT NOT NULL,
+      charge_inr REAL NOT NULL,
+      estimated_hours TEXT NOT NULL
+    );
   `);
 
   seedInitialData(db);
@@ -295,6 +347,40 @@ function seedInitialData(db: Database.Database) {
         minQty: 1,
         maxQty: 10,
       },
+      {
+        id: 'gold-coin-10g-rtgs',
+        code: 'GOLD_COIN_10G_RTGS',
+        name: 'Gold 999 Mint Coin (10g)',
+        metal: 'GOLD',
+        purity: 999,
+        settlement: 'RTGS',
+        unit: '10G_COIN',
+        unitGrams: 10,
+        manualOffset: 450,
+        bidSpread: 180,
+        purityDiscount: 0,
+        gstPercent: 3,
+        isActive: true,
+        minQty: 1,
+        maxQty: 50,
+      },
+      {
+        id: 'silver-coin-100g-cash',
+        code: 'SILVER_COIN_100G_CASH',
+        name: 'Silver 999 Mint Coin (100g)',
+        metal: 'SILVER',
+        purity: 999,
+        settlement: 'CASH',
+        unit: '100G_COIN',
+        unitGrams: 100,
+        manualOffset: 900,
+        bidSpread: 450,
+        purityDiscount: 0,
+        gstPercent: 0,
+        isActive: true,
+        minQty: 1,
+        maxQty: 100,
+      },
     ];
 
     const insertScrip = db.prepare(`
@@ -403,6 +489,114 @@ function seedInitialData(db: Database.Database) {
       'Sharma Chains (Meerut)',
       'client-sharma',
       '+919719003344'
+    );
+  }
+
+  const bankCount = (db.prepare('SELECT COUNT(*) as c FROM bank_details').get() as { c: number }).c;
+  if (bankCount === 0) {
+    const insertBank = db.prepare(`
+      INSERT INTO bank_details (id, bank_name, account_name, account_number, ifsc, branch, upi_id, settlement_note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertBank.run(
+      'bank-hdfc',
+      'HDFC Bank Ltd.',
+      'SHUBH JEWELLERS BULLION PVT LTD',
+      '50200048912340',
+      'HDFC0000154',
+      'Chandni Chowk, New Delhi - 110006',
+      'shubhbullion@hdfcbank',
+      'RTGS / NEFT only from registered firm bank account. Share UTR on WhatsApp or RTGS Shield.'
+    );
+    insertBank.run(
+      'bank-kotak',
+      'Kotak Mahindra Bank',
+      'SHUBH JEWELLERS BULLION PVT LTD',
+      '3912847501',
+      'KKBK0000192',
+      'Kucha Mahajani, Delhi - 110006',
+      null,
+      'Instant settlement for Kotak-to-Kotak bullion transfers.'
+    );
+    insertBank.run(
+      'bank-sbi',
+      'State Bank of India',
+      'SHUBH JEWELLERS BULLION PVT LTD',
+      '30894127654',
+      'SBIN0000691',
+      'Main Branch, Chandni Chowk, Delhi',
+      null,
+      'Accepted for PSU / high-value RTGS bullion settlements.'
+    );
+  }
+
+  const delivCount = (db.prepare('SELECT COUNT(*) as c FROM delivery_charges').get() as { c: number }).c;
+  if (delivCount === 0) {
+    const insertDeliv = db.prepare(`
+      INSERT INTO delivery_charges (id, city, metal, charge_inr, estimated_hours)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    insertDeliv.run('dc-del-g', 'Delhi NCR (Kucha Mahajani / Karol Bagh)', 'GOLD', 0, 'Same Day (2 hrs)');
+    insertDeliv.run('dc-del-s', 'Delhi NCR (30kg Peti / Chorsa)', 'SILVER', 350, 'Same Day (3 hrs)');
+    insertDeliv.run('dc-agr-g', 'Agra / Mathura', 'GOLD', 500, 'Next Day (12 hrs)');
+    insertDeliv.run('dc-agr-s', 'Agra / Mathura', 'SILVER', 900, 'Next Day (18 hrs)');
+    insertDeliv.run('dc-jpr-g', 'Jaipur / Ahmedabad', 'GOLD', 850, '24 hrs (Insured Angadia)');
+    insertDeliv.run('dc-jpr-s', 'Jaipur / Ahmedabad', 'SILVER', 1500, '24-36 hrs (Armoured)');
+  }
+
+  const msgCount = (db.prepare('SELECT COUNT(*) as c FROM dealer_broadcasts').get() as { c: number }).c;
+  if (msgCount === 0) {
+    const now = Date.now();
+    const insertMsg = db.prepare(`
+      INSERT INTO dealer_broadcasts (id, title, body, category, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    insertMsg.run(
+      'bc-1',
+      'MCX & Physical Desk Timings',
+      'Live RTGS & Cash bookings open 10:00 AM to 11:30 PM IST. Same-day Delhi vault pickup cut-off is 6:30 PM.',
+      'CIRCULAR',
+      now - 3600_000 * 4
+    );
+    insertMsg.run(
+      'bc-2',
+      '3% GST & 0.1% TCS Compliance Reminder',
+      'All RTGS (Pakka) invoices attract 3% GST. Section 206C(1H) TCS / 194Q TDS applies on turnover above ₹50L.',
+      'RATE_ALERT',
+      now - 3600_000 * 2
+    );
+  }
+
+  const kycCount = (db.prepare('SELECT COUNT(*) as c FROM kyc_submissions').get() as { c: number }).c;
+  if (kycCount === 0) {
+    const now = Date.now();
+    const insertKyc = db.prepare(`
+      INSERT INTO kyc_submissions (id, client_id, firm_name, gstin, pan_number, aadhaar_last4, bank_account, ifsc, status, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertKyc.run(
+      'kyc-mehra',
+      'client-mehra',
+      'Mehra Sons Bullion Pvt Ltd',
+      '07AABCM1234F1Z5',
+      'AABCM1234F',
+      '4821',
+      '50200011223344',
+      'HDFC0000154',
+      'VERIFIED',
+      now - 86400_000
+    );
+    insertKyc.run(
+      'kyc-agarwal',
+      'client-agarwal',
+      'Agarwal Payal & Bullion',
+      '09AADCA9876K1Z2',
+      'AADCA9876K',
+      '9104',
+      '391200889911',
+      'KKBK0000192',
+      'VERIFIED',
+      now - 86400_000
     );
   }
 }

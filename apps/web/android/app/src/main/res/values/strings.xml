@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Shubh Jewellers</string>
+    <string name="title_activity_main">Shubh Jewellers</string>
+    <string name="package_name">com.shubhjewellers.bulliondesk</string>
+    <string name="custom_url_scheme">com.shubhjewellers.bulliondesk</string>
+</resources>

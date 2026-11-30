@@ -16,6 +16,9 @@ import {
   ChevronUp,
   Clock,
   Coins,
+  Minus,
+  Plus,
+  Share2,
   ShieldAlert,
   Wallet,
 } from 'lucide-react';
@@ -59,7 +62,47 @@ export function ClientBoard({
     null
   );
   const [submitting, setSubmitting] = useState(false);
+  const [tickFlash, setTickFlash] = useState<Record<string, 'UP' | 'DOWN'>>({});
   const prevOrderStatusesRef = useRef<Map<string, string>>(new Map());
+  const prevRatesRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const nextFlash: Record<string, 'UP' | 'DOWN'> = {};
+    for (const q of quotes) {
+      const prev = prevRatesRef.current.get(q.scripId);
+      if (prev !== undefined && q.sellRate !== prev) {
+        nextFlash[q.scripId] = q.sellRate > prev ? 'UP' : 'DOWN';
+      }
+      prevRatesRef.current.set(q.scripId, q.sellRate);
+    }
+    if (Object.keys(nextFlash).length > 0) {
+      setTickFlash(nextFlash);
+      const t = setTimeout(() => setTickFlash({}), 650);
+      return () => clearTimeout(t);
+    }
+  }, [quotes]);
+
+  const shareRates = async () => {
+    const lines = filteredQuotes.map(
+      (q) =>
+        `• ${q.name}: Buy ₹${q.buyRate.toLocaleString('en-IN')} | Sell ₹${q.sellRate.toLocaleString('en-IN')}`
+    );
+    const text = `📈 *Shubh Jewellers Live Rates*\n${lines.join('\n')}\n\n_RTGS +3% GST | Cash 0% GST_`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Shubh Jewellers Live Rates', text });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    await navigator.clipboard?.writeText(text);
+    setToast({
+      title: 'Rates Copied',
+      detail: 'Formatted Gold & Silver rates copied for WhatsApp sharing.',
+      kind: 'INFO',
+    });
+  };
 
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? clients[0];
   const clientOrders = orders.filter(
@@ -277,26 +320,37 @@ export function ClientBoard({
           )}
         </div>
 
-        <div className="flex w-full sm:w-auto items-center gap-1 rounded-lg bg-slate-950 p-1 border border-slate-800">
-          {(['ALL', 'RTGS', 'CASH'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setSettlementFilter(tab)}
-              data-testid={`filter-${tab.toLowerCase()}`}
-              className={`flex-1 sm:flex-none whitespace-nowrap rounded-md px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition ${
-                settlementFilter === tab
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span className="sm:hidden">
-                {tab === 'ALL' ? 'All' : tab === 'RTGS' ? 'RTGS (+3%)' : 'Cash / Badla'}
-              </span>
-              <span className="hidden sm:inline">
-                {tab === 'ALL' ? 'All Boards' : tab === 'RTGS' ? 'RTGS (Pakka +3% GST)' : 'Cash / Badla'}
-              </span>
-            </button>
-          ))}
+        <div className="flex w-full sm:w-auto items-center gap-2">
+          <div className="flex flex-1 sm:flex-none items-center gap-1 rounded-lg bg-slate-950 p-1 border border-slate-800">
+            {(['ALL', 'RTGS', 'CASH'] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setSettlementFilter(tab)}
+                data-testid={`filter-${tab.toLowerCase()}`}
+                className={`flex-1 sm:flex-none whitespace-nowrap rounded-md px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition ${
+                  settlementFilter === tab
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span className="sm:hidden">
+                  {tab === 'ALL' ? 'All' : tab === 'RTGS' ? 'RTGS (+3%)' : 'Cash / Badla'}
+                </span>
+                <span className="hidden sm:inline">
+                  {tab === 'ALL' ? 'All Boards' : tab === 'RTGS' ? 'RTGS (Pakka +3% GST)' : 'Cash / Badla'}
+                </span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={shareRates}
+            title="Share Live Rates on WhatsApp"
+            className="shrink-0 flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-2 text-[11px] sm:text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Share Rates</span>
+          </button>
         </div>
       </div>
 
@@ -424,6 +478,11 @@ export function ClientBoard({
                   <div className="text-[11px] text-slate-400 mt-0.5">
                     Purity {q.purity} • {q.unit} • MCX ₹{q.mcxBase.toLocaleString('en-IN')}
                   </div>
+                  {q.highRate !== undefined && q.lowRate !== undefined && (
+                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                      H: ₹{q.highRate.toLocaleString('en-IN')} | L: ₹{q.lowRate.toLocaleString('en-IN')}
+                    </div>
+                  )}
                 </div>
               </div>
               <span
@@ -591,14 +650,30 @@ export function ClientBoard({
               <label className="block text-xs text-slate-400 mb-1">
                 Quantity ({ticket.quote.unit} units)
               </label>
-              <input
-                data-testid="order-qty-input"
-                type="number"
-                min={1}
-                value={qtyUnits}
-                onChange={(e) => setQtyUnits(Math.max(1, Number(e.target.value)))}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100"
-              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQtyUnits((q) => Math.max(1, q - 1))}
+                  className="rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 hover:bg-slate-800"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <input
+                  data-testid="order-qty-input"
+                  type="number"
+                  min={1}
+                  value={qtyUnits}
+                  onChange={(e) => setQtyUnits(Math.max(1, Number(e.target.value)))}
+                  className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-center font-mono text-sm text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => setQtyUnits((q) => q + 1)}
+                  className="rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 hover:bg-slate-800"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
               <div className="mt-2 flex gap-2">
                 {[1, 2, 5, 10].map((n) => (
                   <button

@@ -1,14 +1,29 @@
 import type {
   AuthUser,
+  BankDetail,
   ClientGroup,
   ClientProfile,
   CreateOrderInput,
+  DealerBroadcast,
+  DeliveryChargeItem,
+  KycSubmission,
   MarketState,
   Order,
+  RateAlert,
   ScripConfig,
 } from '@bullion-desk/shared';
 
-export const API_BASE = import.meta.env.VITE_API_URL ?? '';
+const savedServerUrl =
+  typeof window !== 'undefined' ? localStorage.getItem('bullion_server_url') : null;
+const isNativeShell =
+  typeof window !== 'undefined' &&
+  Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+
+export const API_BASE =
+  savedServerUrl ||
+  import.meta.env.VITE_API_URL ||
+  (isNativeShell ? 'https://rolling-researcher-pipes-circuits.trycloudflare.com' : '');
+
 export const WS_BASE = API_BASE
   ? API_BASE.replace(/^http/, 'ws')
   : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
@@ -215,4 +230,62 @@ export const api = {
       deliveryToken: string | null;
       ewayBillNo: string | null;
     }>('/api/compliance/rtgs/verify', { method: 'POST', body: JSON.stringify(payload) }),
+  getAlerts: (clientId?: string) =>
+    request<RateAlert[]>(`/api/alerts${clientId ? `?clientId=${encodeURIComponent(clientId)}` : ''}`),
+  createAlert: (payload: {
+    clientId?: string;
+    scripId: string;
+    scripCode: string;
+    targetRate: number;
+    direction: 'ABOVE' | 'BELOW';
+  }) => request<RateAlert>('/api/alerts', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteAlert: (id: string) => request<{ deleted: boolean }>(`/api/alerts/${id}`, { method: 'DELETE' }),
+  getBroadcasts: () => request<DealerBroadcast[]>('/api/broadcasts'),
+  createBroadcast: (payload: {
+    title: string;
+    body: string;
+    category: 'CIRCULAR' | 'RATE_ALERT' | 'HOLIDAY';
+  }) => request<DealerBroadcast>('/api/broadcasts', { method: 'POST', body: JSON.stringify(payload) }),
+  getBankDetails: () => request<BankDetail[]>('/api/bank-details'),
+  getDeliveryCharges: () => request<DeliveryChargeItem[]>('/api/delivery/charges'),
+  getDeliveryDockets: (clientId?: string) =>
+    request<
+      Array<{
+        id: string;
+        clientId: string;
+        amountInr: number;
+        utrNumber: string;
+        status: string;
+        deliveryToken: string | null;
+        barSerial: string | null;
+        measuredGrams: number | null;
+        ewayBillNo: string | null;
+        createdAt: number;
+      }>
+    >(`/api/delivery/dockets${clientId ? `?clientId=${encodeURIComponent(clientId)}` : ''}`),
+  getKyc: () => request<KycSubmission[]>('/api/kyc'),
+  submitKyc: (payload: {
+    clientId?: string;
+    firmName: string;
+    gstin: string;
+    panNumber: string;
+    aadhaarLast4: string;
+    bankAccount: string;
+    ifsc: string;
+  }) => request<KycSubmission>('/api/kyc', { method: 'POST', body: JSON.stringify(payload) }),
+  updateKycStatus: (id: string, status: 'PENDING' | 'VERIFIED' | 'REJECTED') =>
+    request<KycSubmission>(`/api/kyc/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  getMarketInsights: () =>
+    request<{
+      history: Array<{ timestamp: number; goldMcx: number; silverMcx: number }>;
+      bounds: { goldHigh: number; goldLow: number; silverHigh: number; silverLow: number };
+      news: Array<{ id: string; title: string; source: string; time: string; impact: string }>;
+      economicCalendar: Array<{
+        id: string;
+        time: string;
+        event: string;
+        impact: string;
+        forecast: string;
+      }>;
+    }>('/api/market/insights'),
 };

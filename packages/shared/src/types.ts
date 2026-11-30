@@ -82,6 +82,8 @@ export const ScripQuoteSchema = z.object({
   mcxBase: z.number(),
   buyRate: z.number(),                  // Dealer's Buy (Bid) - client sells at this
   sellRate: z.number(),                 // Dealer's Sell (Ask) - client buys at this
+  highRate: z.number().optional(),      // Intraday High (Ask)
+  lowRate: z.number().optional(),       // Intraday Low (Ask)
   gstPercent: z.number(),
   isFrozen: z.boolean(),
   isActive: z.boolean(),
@@ -161,3 +163,60 @@ export const WsServerMessageSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type WsServerMessage = z.infer<typeof WsServerMessageSchema>;
+
+export const RateAlertSchema = z.object({
+  id: z.string(),
+  clientId: z.string(),
+  scripId: z.string(),
+  scripCode: z.string(),
+  targetRate: z.number().positive(),
+  direction: z.enum(['ABOVE', 'BELOW']),
+  triggered: z.boolean(),
+  triggeredAt: z.number().nullable(),
+  createdAt: z.number(),
+});
+export type RateAlert = z.infer<typeof RateAlertSchema>;
+
+export const DealerBroadcastSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  category: z.enum(['CIRCULAR', 'RATE_ALERT', 'HOLIDAY']),
+  createdAt: z.number(),
+});
+export type DealerBroadcast = z.infer<typeof DealerBroadcastSchema>;
+
+export const BankDetailSchema = z.object({
+  id: z.string(),
+  bankName: z.string(),
+  accountName: z.string(),
+  accountNumber: z.string(),
+  ifsc: z.string(),
+  branch: z.string(),
+  upiId: z.string().nullable(),
+  settlementNote: z.string(),
+});
+export type BankDetail = z.infer<typeof BankDetailSchema>;
+
+export const KycSubmissionSchema = z.object({
+  id: z.string(),
+  clientId: z.string(),
+  firmName: z.string(),
+  gstin: z.string(),
+  panNumber: z.string(),
+  aadhaarLast4: z.string(),
+  bankAccount: z.string(),
+  ifsc: z.string(),
+  status: z.enum(['PENDING', 'VERIFIED', 'REJECTED']),
+  updatedAt: z.number(),
+});
+export type KycSubmission = z.infer<typeof KycSubmissionSchema>;
+
+export const DeliveryChargeItemSchema = z.object({
+  id: z.string(),
+  city: z.string(),
+  metal: MetalTypeSchema,
+  chargeInr: z.number().nonnegative(),
+  estimatedHours: z.string(),
+});
+export type DeliveryChargeItem = z.infer<typeof DeliveryChargeItemSchema>;

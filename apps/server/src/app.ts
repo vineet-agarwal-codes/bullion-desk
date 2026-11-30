@@ -17,6 +17,7 @@ import { WhatsAppAgentService } from './whatsappService.js';
 import { HedgingService } from './hedgingService.js';
 import { RiskAndComplianceService } from './riskService.js';
 import { AuthService } from './authService.js';
+import { ParityService } from './parityService.js';
 import { executeMcpTool, MCP_TOOLS } from './mcpTools.js';
 import { transcribeAudioWithAgy } from './llmRouter.js';
 
@@ -43,6 +44,7 @@ export async function createApp(options: AppOptions = {}): Promise<{
   const feed = new McxFeedService();
   const market = new MarketService(db, feed);
   const auth = new AuthService(db);
+  const parity = new ParityService(db);
   const aiCommand = new AiCommandService(market);
   const whatsapp = new WhatsAppAgentService(market, aiCommand);
   const hedging = new HedgingService(db);
@@ -99,6 +101,7 @@ export async function createApp(options: AppOptions = {}): Promise<{
 
   feed.subscribe((tick) => {
     market.processTick(tick);
+    parity.evaluateAlerts(market.getMarketState('GROUP_B').quotes);
     broadcastMarket();
   });
 
@@ -596,6 +599,155 @@ export async function createApp(options: AppOptions = {}): Promise<{
     } catch (err) {
       return reply.status(400).send({ error: (err as Error).message });
     }
+  });
+
+  // --- Arihant Parity Endpoints: Alerts, Broadcasts, Bank Details, Delivery, KYC, Insights ---
+
+  app.get('/api/alerts', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const query = req.query as { clientId?: string };
+    const clientId = user.role === 'SUB_DEALER' ? (user.clientId ?? undefined) : query.clientId;
+    return parity.listAlerts(clientId);
+  });
+
+  app.post('/api/alerts', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const schema = z.object({
+      clientId: z.string().optional(),
+      scripId: z.string().min(1),
+      scripCode: z.string().min(1),
+      targetRate: z.number().positive(),
+      direction: z.enum(['ABOVE', 'BELOW']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    const clientId =
+      user.role === 'SUB_DEALER' ? user.clientId : (parsed.data.clientId ?? user.clientId ?? 'client-mehra');
+    if (!clientId) return reply.status(400).send({ error: 'clientId required' });
+    return reply.status(201).send(parity.createAlert({ ...parsed.data, clientId }));
+  });
+
+  app.delete('/api/alerts/:id', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const { id } = req.params as { id: string };
+    const ok = parity.deleteAlert(id, user.role === 'SUB_DEALER' ? (user.clientId ?? undefined) : undefined);
+    return { deleted: ok };
+  });
+
+  app.get('/api/broadcasts', async (req, reply) => {
+    if (!(await requireAuth(req, reply))) return;
+    return parity.listBroadcasts();
+  });
+
+  app.post('/api/broadcasts', async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const schema = z.object({
+      title: z.string().min(1),
+      body: z.string().min(1),
+      category: z.enum(['CIRCULAR', 'RATE_ALERT', 'HOLIDAY']).default('CIRCULAR'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    return reply.status(201).send(parity.createBroadcast(parsed.data));
+  });
+
+  app.get('/api/bank-details', async (req, reply) => {
+    if (!(await requireAuth(req, reply))) return;
+    return parity.listBankDetails();
+  });
+
+  app.get('/api/delivery/charges', async (req, reply) => {
+    if (!(await requireAuth(req, reply))) return;
+    return parity.listDeliveryCharges();
+  });
+
+  app.get('/api/delivery/dockets', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const query = req.query as { clientId?: string };
+    const clientId = user.role === 'SUB_DEALER' ? (user.clientId ?? undefined) : query.clientId;
+    return parity.listDeliveryDockets(clientId);
+  });
+
+  app.get('/api/kyc', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (user.role === 'ADMIN') return parity.listKyc();
+    if (!user.clientId) return [];
+    const kyc = parity.getKyc(user.clientId);
+    return kyc ? [kyc] : [];
+  });
+
+  app.post('/api/kyc', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const schema = z.object({
+      clientId: z.string().optional(),
+      firmName: z.string().min(2),
+      gstin: z.string().min(5),
+      panNumber: z.string().min(5),
+      aadhaarLast4: z.string().length(4),
+      bankAccount: z.string().min(4),
+      ifsc: z.string().min(4),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    const clientId = user.role === 'SUB_DEALER' ? user.clientId : (parsed.data.clientId ?? user.clientId);
+    if (!clientId) return reply.status(400).send({ error: 'clientId required' });
+    return parity.upsertKyc(clientId, parsed.data);
+  });
+
+  app.patch('/api/kyc/:id', async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const { id } = req.params as { id: string };
+    const schema = z.object({ status: z.enum(['PENDING', 'VERIFIED', 'REJECTED']) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    try {
+      return parity.updateKycStatus(id, parsed.data.status);
+    } catch (err) {
+      return reply.status(404).send({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/market/insights', async (req, reply) => {
+    if (!(await requireAuth(req, reply))) return;
+    const tick = feed.getTick();
+    return {
+      history: feed.getHistory(),
+      bounds: feed.getIntradayBounds(),
+      news: [
+        {
+          id: 'n1',
+          title: 'MCX Gold & Silver hold firm amid steady USD/INR parity',
+          source: 'BullionDesk Desk',
+          time: '15m ago',
+          impact: 'HIGH',
+        },
+        {
+          id: 'n2',
+          title: `COMEX Gold trading near $${tick.goldComex}/oz; Silver at $${tick.silverComex}/oz`,
+          source: 'COMEX Live',
+          time: '32m ago',
+          impact: 'MEDIUM',
+        },
+        {
+          id: 'n3',
+          title: 'Kucha Mahajani & Zaveri Bazaar physical premiums steady ahead of festive demand',
+          source: 'Physical Desk',
+          time: '1h ago',
+          impact: 'MEDIUM',
+        },
+      ],
+      economicCalendar: [
+        { id: 'ec1', time: '18:00 IST', event: 'US Core PCE Price Index (MoM)', impact: 'HIGH', forecast: '0.3%' },
+        { id: 'ec2', time: '19:00 IST', event: 'US Initial Jobless Claims', impact: 'MEDIUM', forecast: '218K' },
+        { id: 'ec3', time: '10:00 IST (Tomorrow)', event: 'RBI Liquidity & INR Reference Fix', impact: 'HIGH', forecast: `₹${tick.usdInr}` },
+      ],
+    };
   });
 
   app.addHook('onClose', async () => {

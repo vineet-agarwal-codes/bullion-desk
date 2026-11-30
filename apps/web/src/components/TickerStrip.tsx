@@ -49,6 +49,13 @@ export function TickerStrip({ tick, isFrozen, freezeReason }: Props) {
                 {tick ? `₹${tick.silverMcx.toLocaleString('en-IN')}` : '—'}
               </span>
             </div>
+            {tick && (
+              <div className="hidden lg:flex items-center gap-3 text-[11px] text-slate-400 border-l border-slate-800 pl-3">
+                <span>COMEX Au: <strong className="font-mono text-slate-300">${tick.goldComex}</strong></span>
+                <span>Ag: <strong className="font-mono text-slate-300">${tick.silverComex}</strong></span>
+                <span>USD/INR: <strong className="font-mono text-slate-300">₹{tick.usdInr}</strong></span>
+              </div>
+            )}
           </div>
         </div>
 

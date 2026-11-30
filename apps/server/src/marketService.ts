@@ -169,9 +169,17 @@ export class MarketService {
 
   getMarketState(clientGroup: ClientGroup = 'GROUP_B'): MarketState {
     const tick = this.feed.getTick();
+    const bounds = this.feed.getIntradayBounds();
+    const highTick: McxTick = { ...tick, goldMcx: bounds.goldHigh, silverMcx: bounds.silverHigh };
+    const lowTick: McxTick = { ...tick, goldMcx: bounds.goldLow, silverMcx: bounds.silverLow };
     const { isFrozen, freezeReason } = this.isFrozen();
     const scrips = this.listScrips();
-    const quotes = scrips.map((s) => calculateScripQuote(tick, s, clientGroup, isFrozen));
+    const quotes = scrips.map((s) => {
+      const q = calculateScripQuote(tick, s, clientGroup, isFrozen);
+      const qHigh = calculateScripQuote(highTick, s, clientGroup, isFrozen);
+      const qLow = calculateScripQuote(lowTick, s, clientGroup, isFrozen);
+      return { ...q, highRate: qHigh.sellRate, lowRate: qLow.sellRate };
+    });
     return { isFrozen, freezeReason, tick, quotes };
   }
 

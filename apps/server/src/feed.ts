@@ -44,6 +44,11 @@ export class McxFeedService {
   private timer: NodeJS.Timeout | null = null;
   private liveSyncTimer: NodeJS.Timeout | null = null;
   private lastLiveMcxAt = 0;
+  private goldHigh: number;
+  private goldLow: number;
+  private silverHigh: number;
+  private silverLow: number;
+  private history: Array<{ timestamp: number; goldMcx: number; silverMcx: number }> = [];
   private listeners: Array<(tick: McxTick) => void> = [];
 
   constructor(initialTick?: Partial<McxTick>) {
@@ -57,10 +62,32 @@ export class McxFeedService {
       source: initialTick?.source ?? 'SIMULATED',
       timestamp: initialTick?.timestamp ?? Date.now(),
     };
+    this.goldHigh = this.currentTick.goldMcx;
+    this.goldLow = this.currentTick.goldMcx;
+    this.silverHigh = this.currentTick.silverMcx;
+    this.silverLow = this.currentTick.silverMcx;
+    this.history.push({
+      timestamp: this.currentTick.timestamp,
+      goldMcx: this.currentTick.goldMcx,
+      silverMcx: this.currentTick.silverMcx,
+    });
   }
 
   getTick(): McxTick {
     return { ...this.currentTick };
+  }
+
+  getIntradayBounds() {
+    return {
+      goldHigh: this.goldHigh,
+      goldLow: this.goldLow,
+      silverHigh: this.silverHigh,
+      silverLow: this.silverLow,
+    };
+  }
+
+  getHistory() {
+    return [...this.history];
   }
 
   subscribe(fn: (tick: McxTick) => void): () => void {
@@ -76,6 +103,18 @@ export class McxFeedService {
       ...patch,
       timestamp: Date.now(),
     };
+    this.goldHigh = Math.max(this.goldHigh, this.currentTick.goldMcx);
+    this.goldLow = Math.min(this.goldLow, this.currentTick.goldMcx);
+    this.silverHigh = Math.max(this.silverHigh, this.currentTick.silverMcx);
+    this.silverLow = Math.min(this.silverLow, this.currentTick.silverMcx);
+    this.history.push({
+      timestamp: this.currentTick.timestamp,
+      goldMcx: this.currentTick.goldMcx,
+      silverMcx: this.currentTick.silverMcx,
+    });
+    if (this.history.length > 60) {
+      this.history = this.history.slice(-60);
+    }
     for (const fn of this.listeners) {
       fn(this.currentTick);
     }
