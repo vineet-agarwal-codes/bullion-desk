@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type {
+  AuthUser,
   BankDetail,
   ClientGroup,
   DealerBroadcast,
@@ -368,7 +369,17 @@ export class ParityService {
     }));
   }
 
-  createSubDealerAccount(input: {
+  private generateInviteCode(): string {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = randomBytes(6);
+    let out = 'SJ-';
+    for (let i = 0; i < 6; i++) {
+      out += chars[bytes[i] % chars.length];
+    }
+    return out;
+  }
+
+  createSubDealerWithInvite(input: {
     name: string;
     firmName: string;
     phone: string;
@@ -376,19 +387,16 @@ export class ParityService {
     clientGroup: ClientGroup;
     maxGoldGrams?: number;
     maxSilverKg?: number;
-    username: string;
-    password: string;
-  }): { clientId: string; userId: string; username: string } {
-    const username = input.username.trim().toLowerCase();
+    registrationId?: string;
+  }): { clientId: string; inviteCode: string; expiresAt: number; firmName: string; phone: string } {
     const phone = input.phone.trim();
-    if (this.db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
-      throw new Error(`Username "${username}" is already taken`);
-    }
     if (this.db.prepare('SELECT id FROM clients WHERE phone = ?').get(phone)) {
       throw new Error(`Phone "${phone}" is already registered`);
     }
     const clientId = `client-${randomUUID().slice(0, 8)}`;
-    const userId = `user-${randomUUID().slice(0, 8)}`;
+    const inviteCode = this.generateInviteCode();
+    const now = Date.now();
+    const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
 
     const txn = this.db.transaction(() => {
       this.db
@@ -409,13 +417,13 @@ export class ParityService {
 
       this.db
         .prepare(
-          `INSERT INTO users (id, username, password_hash, role, display_name, client_id, phone)
-           VALUES (?, ?, ?, 'SUB_DEALER', ?, ?, ?)`
+          `INSERT INTO invite_codes (code, client_id, registration_id, expires_at, used_at, created_at)
+           VALUES (?, ?, ?, ?, NULL, ?)`
         )
-        .run(userId, username, hashPassword(input.password), input.firmName.trim(), clientId, phone);
+        .run(inviteCode, clientId, input.registrationId ?? null, expiresAt, now);
     });
     txn.immediate();
-    return { clientId, userId, username };
+    return { clientId, inviteCode, expiresAt, firmName: input.firmName.trim(), phone };
   }
 
   approveRegistrationRequest(
@@ -424,10 +432,14 @@ export class ParityService {
       clientGroup: ClientGroup;
       maxGoldGrams?: number;
       maxSilverKg?: number;
-      username: string;
-      password: string;
     }
-  ): RegistrationRequest {
+  ): {
+    request: RegistrationRequest;
+    inviteCode: string;
+    expiresAt: number;
+    firmName: string;
+    phone: string;
+  } {
     const row = this.db
       .prepare('SELECT * FROM registration_requests WHERE id = ?')
       .get(id) as Record<string, unknown> | undefined;
@@ -436,7 +448,7 @@ export class ParityService {
       throw new Error('Registration request already reviewed');
     }
 
-    const created = this.createSubDealerAccount({
+    const created = this.createSubDealerWithInvite({
       name: String(row.name),
       firmName: String(row.firm_name),
       phone: String(row.phone),
@@ -444,8 +456,7 @@ export class ParityService {
       clientGroup: options.clientGroup,
       maxGoldGrams: options.maxGoldGrams,
       maxSilverKg: options.maxSilverKg,
-      username: options.username,
-      password: options.password,
+      registrationId: id,
     });
 
     const now = Date.now();
@@ -453,9 +464,81 @@ export class ParityService {
       .prepare(
         `UPDATE registration_requests SET status = 'APPROVED', assigned_username = ?, reviewed_at = ? WHERE id = ?`
       )
-      .run(created.username, now, id);
+      .run(created.inviteCode, now, id);
 
-    return this.listRegistrationRequests().find((r) => r.id === id)!;
+    return {
+      request: this.listRegistrationRequests().find((r) => r.id === id)!,
+      inviteCode: created.inviteCode,
+      expiresAt: created.expiresAt,
+      firmName: created.firmName,
+      phone: created.phone,
+    };
+  }
+
+  activateInviteCode(input: {
+    inviteCode: string;
+    phone: string;
+    username: string;
+    password: string;
+  }): AuthUser {
+    const code = input.inviteCode.trim().toUpperCase();
+    const phone = input.phone.trim();
+    const username = input.username.trim().toLowerCase();
+
+    const invite = this.db
+      .prepare('SELECT * FROM invite_codes WHERE code = ?')
+      .get(code) as Record<string, unknown> | undefined;
+    if (!invite) throw new Error('Invalid invite code');
+    if (invite.used_at) throw new Error('This invite code has already been used');
+    if (Date.now() > Number(invite.expires_at)) throw new Error('This invite code has expired');
+
+    const client = this.db
+      .prepare('SELECT * FROM clients WHERE id = ?')
+      .get(String(invite.client_id)) as Record<string, unknown> | undefined;
+    if (!client) throw new Error('Associated sub-dealer account not found');
+    if (String(client.phone) !== phone) {
+      throw new Error('Mobile number does not match the approved invite');
+    }
+
+    if (this.db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
+      throw new Error(`Username "${username}" is already taken`);
+    }
+
+    const userId = `user-${randomUUID().slice(0, 8)}`;
+    const now = Date.now();
+
+    const txn = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO users (id, username, password_hash, role, display_name, client_id, phone)
+           VALUES (?, ?, ?, 'SUB_DEALER', ?, ?, ?)`
+        )
+        .run(
+          userId,
+          username,
+          hashPassword(input.password),
+          String(client.firm_name),
+          String(client.id),
+          phone
+        );
+      this.db.prepare('UPDATE invite_codes SET used_at = ? WHERE code = ?').run(now, code);
+      if (invite.registration_id) {
+        this.db
+          .prepare('UPDATE registration_requests SET assigned_username = ? WHERE id = ?')
+          .run(username, String(invite.registration_id));
+      }
+    });
+    txn.immediate();
+
+    return {
+      id: userId,
+      username,
+      role: 'SUB_DEALER',
+      displayName: String(client.firm_name),
+      clientId: String(client.id),
+      clientGroup: String(client.client_group) as ClientGroup,
+      phone,
+    };
   }
 
   rejectRegistrationRequest(id: string): RegistrationRequest {

@@ -187,6 +187,15 @@ export function initDatabase(dbPath: string = './bullion-desk.db'): Database.Dat
       created_at INTEGER NOT NULL,
       reviewed_at INTEGER
     );
+
+    CREATE TABLE IF NOT EXISTS invite_codes (
+      code TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id),
+      registration_id TEXT,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
   `);
 
   seedInitialData(db);

@@ -56,7 +56,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(typeof data?.error === 'string' ? data.error : 'Request failed');
+    const err = new Error(typeof data?.error === 'string' ? data.error : 'Request failed') as Error & {
+      status?: number;
+    };
+    err.status = res.status;
+    throw err;
   }
   return data as T;
 }
@@ -323,11 +327,14 @@ export const api = {
       clientGroup: ClientGroup;
       maxGoldGrams?: number;
       maxSilverKg?: number;
-      username: string;
-      password: string;
     }
   ) =>
-    request<{ id: string; status: string }>(`/api/admin/registrations/${id}/approve`, {
+    request<{
+      inviteCode: string;
+      expiresAt: number;
+      firmName: string;
+      phone: string;
+    }>(`/api/admin/registrations/${id}/approve`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -343,10 +350,24 @@ export const api = {
     clientGroup: ClientGroup;
     maxGoldGrams?: number;
     maxSilverKg?: number;
+  }) =>
+    request<{
+      clientId: string;
+      inviteCode: string;
+      expiresAt: number;
+      firmName: string;
+      phone: string;
+    }>('/api/admin/subdealers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  activateInvite: (payload: {
+    inviteCode: string;
+    phone: string;
     username: string;
     password: string;
   }) =>
-    request<{ clientId: string; userId: string; username: string }>('/api/admin/subdealers', {
+    request<{ token: string; user: AuthUser }>('/api/auth/activate-invite', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -16,7 +16,7 @@ const DEMO_ACCOUNTS = [
 ];
 
 export function LoginView({ onLogin, onClose }: Props) {
-  const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
+  const [mode, setMode] = useState<'LOGIN' | 'REGISTER' | 'ACTIVATE'>('LOGIN');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +33,14 @@ export function LoginView({ onLogin, onClose }: Props) {
     notes: '',
   });
   const [regSuccess, setRegSuccess] = useState(false);
+
+  // One-time invite activation state (sub-dealer sets own username & password)
+  const [inviteForm, setInviteForm] = useState({
+    inviteCode: '',
+    phone: '',
+    username: '',
+    password: '',
+  });
 
   const performLogin = async (u: string, p: string) => {
     setLoading(true);
@@ -55,6 +63,21 @@ export function LoginView({ onLogin, onClose }: Props) {
     try {
       await api.submitRegistrationRequest(regForm);
       setRegSuccess(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleActivateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.activateInvite(inviteForm);
+      setAuthToken(res.token);
+      onLogin(res.user);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -88,18 +111,33 @@ export function LoginView({ onLogin, onClose }: Props) {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950 p-1 border border-slate-800">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-950 p-1 border border-slate-800">
           <button
             type="button"
             onClick={() => {
               setMode('LOGIN');
               setError(null);
             }}
-            className={`rounded-lg py-2 text-xs font-bold transition ${
+            className={`rounded-lg py-2 text-[11px] font-bold transition ${
               mode === 'LOGIN' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             Sign In
+          </button>
+          <button
+            type="button"
+            data-testid="tab-activate-invite"
+            onClick={() => {
+              setMode('ACTIVATE');
+              setError(null);
+            }}
+            className={`rounded-lg py-2 text-[11px] font-bold transition ${
+              mode === 'ACTIVATE'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Have Invite?
           </button>
           <button
             type="button"
@@ -109,13 +147,13 @@ export function LoginView({ onLogin, onClose }: Props) {
               setError(null);
               setRegSuccess(false);
             }}
-            className={`rounded-lg py-2 text-xs font-bold transition ${
+            className={`rounded-lg py-2 text-[11px] font-bold transition ${
               mode === 'REGISTER'
                 ? 'bg-amber-500 text-slate-950'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            New Sub-Dealer
+            New Dealer
           </button>
         </div>
 
@@ -129,7 +167,58 @@ export function LoginView({ onLogin, onClose }: Props) {
           </div>
         )}
 
-        {mode === 'REGISTER' ? (
+        {mode === 'ACTIVATE' ? (
+          <form onSubmit={handleActivateInvite} className="space-y-3 text-xs">
+            <p className="text-slate-400">
+              Enter the one-time invite code shared by Shubh Jewellers to create your username and password.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                required
+                data-testid="activate-code-input"
+                value={inviteForm.inviteCode}
+                onChange={(e) => setInviteForm({ ...inviteForm, inviteCode: e.target.value.toUpperCase() })}
+                placeholder="Invite Code (e.g. SJ-...)"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-slate-100"
+              />
+              <input
+                required
+                data-testid="activate-phone-input"
+                value={inviteForm.phone}
+                onChange={(e) => setInviteForm({ ...inviteForm, phone: e.target.value })}
+                placeholder="Mobile (+91...)"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+              />
+            </div>
+            <input
+              required
+              minLength={3}
+              data-testid="activate-username-input"
+              value={inviteForm.username}
+              onChange={(e) => setInviteForm({ ...inviteForm, username: e.target.value })}
+              placeholder="Choose Username (min 3 chars)"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+            />
+            <input
+              required
+              minLength={6}
+              type="password"
+              data-testid="activate-password-input"
+              value={inviteForm.password}
+              onChange={(e) => setInviteForm({ ...inviteForm, password: e.target.value })}
+              placeholder="Set Your Password (min 6 chars)"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              data-testid="activate-submit-btn"
+              className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {loading ? 'Activating...' : 'Activate Account & Sign In'}
+            </button>
+          </form>
+        ) : mode === 'REGISTER' ? (
           regSuccess ? (
             <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-2 text-xs text-emerald-200">
               <div className="flex items-center gap-2 font-bold text-sm text-emerald-300">

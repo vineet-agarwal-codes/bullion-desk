@@ -769,6 +769,24 @@ export async function createApp(options: AppOptions = {}): Promise<{
     }
   });
 
+  app.post('/api/auth/activate-invite', async (req, reply) => {
+    const schema = z.object({
+      inviteCode: z.string().min(4),
+      phone: z.string().min(8),
+      username: z.string().min(3),
+      password: z.string().min(6),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    try {
+      const user = parity.activateInviteCode(parsed.data);
+      const token = auth.signToken(user);
+      return { token, user };
+    } catch (err) {
+      return reply.status(400).send({ error: (err as Error).message });
+    }
+  });
+
   app.get('/api/admin/registrations', async (req, reply) => {
     if (!(await requireAdmin(req, reply))) return;
     return parity.listRegistrationRequests();
@@ -781,8 +799,6 @@ export async function createApp(options: AppOptions = {}): Promise<{
       clientGroup: ClientGroupSchema.default('GROUP_B'),
       maxGoldGrams: z.number().positive().optional(),
       maxSilverKg: z.number().positive().optional(),
-      username: z.string().min(3),
-      password: z.string().min(4),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
@@ -813,13 +829,11 @@ export async function createApp(options: AppOptions = {}): Promise<{
       clientGroup: ClientGroupSchema.default('GROUP_B'),
       maxGoldGrams: z.number().positive().optional(),
       maxSilverKg: z.number().positive().optional(),
-      username: z.string().min(3),
-      password: z.string().min(4),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
     try {
-      return reply.status(201).send(parity.createSubDealerAccount(parsed.data));
+      return reply.status(201).send(parity.createSubDealerWithInvite(parsed.data));
     } catch (err) {
       return reply.status(400).send({ error: (err as Error).message });
     }

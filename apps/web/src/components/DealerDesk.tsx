@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ClientGroup, Order, ScripConfig, ScripQuote } from '@bullion-desk/shared';
-import { CheckCircle2, Download, Lock, RefreshCw, Unlock, UserPlus, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Lock, RefreshCw, Share2, Unlock, UserPlus, XCircle } from 'lucide-react';
 import { api } from '../api';
+import { shareContent } from '../share';
 import { VoiceCommandBar } from './VoiceCommandBar';
 
 interface Props {
@@ -37,18 +38,19 @@ export function DealerDesk({
     Awaited<ReturnType<typeof api.getRegistrations>>
   >([]);
   const [onboardMsg, setOnboardMsg] = useState<string | null>(null);
+  const [issuedInvite, setIssuedInvite] = useState<{
+    inviteCode: string;
+    firmName: string;
+    phone: string;
+  } | null>(null);
   const [manualSub, setManualSub] = useState({
     name: '',
     firmName: '',
     phone: '',
     gstin: '',
     clientGroup: 'GROUP_B' as ClientGroup,
-    username: '',
-    password: '',
   });
-  const [approveDraft, setApproveDraft] = useState<
-    Record<string, { username: string; password: string; clientGroup: ClientGroup }>
-  >({});
+  const [approveGroup, setApproveGroup] = useState<Record<string, ClientGroup>>({});
 
   const loadRegistrations = useCallback(async () => {
     try {
@@ -280,6 +282,33 @@ export function DealerDesk({
       </div>
 
       {/* Sub-Dealer Registration Approvals & Manual Onboarding */}
+      {/* Sub-Dealer Registration Approvals & Manual Onboarding (One-Time Invite Code) */}
+      {issuedInvite && (
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <div className="font-bold text-emerald-300 text-sm">
+              Invite Code Generated for {issuedInvite.firmName}
+            </div>
+            <div className="text-slate-300 mt-0.5">
+              Share this one-time code with <span className="font-mono">{issuedInvite.phone}</span> so they can set their own username & password:{' '}
+              <span className="font-mono font-bold text-amber-300 text-sm">{issuedInvite.inviteCode}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              shareContent(
+                'Shubh Jewellers Sub-Dealer Invite',
+                `Welcome to Shubh Jewellers!\nYour one-time invite code: ${issuedInvite.inviteCode}\nRegistered mobile: ${issuedInvite.phone}\n\nOpen the app -> Login -> "Have Invite?" to set your username & password.`
+              )
+            }
+            className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 font-bold text-slate-950 hover:bg-emerald-400"
+          >
+            <Share2 className="h-3.5 w-3.5" /> Share Invite
+          </button>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -293,11 +322,7 @@ export function DealerDesk({
           ) : (
             <div className="space-y-2.5 max-h-72 overflow-y-auto text-xs">
               {registrations.map((r) => {
-                const draft = approveDraft[r.id] ?? {
-                  username: r.firmName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'subdealer',
-                  password: 'pass' + r.phone.slice(-4),
-                  clientGroup: 'GROUP_B' as ClientGroup,
-                };
+                const group = approveGroup[r.id] ?? ('GROUP_B' as ClientGroup);
                 return (
                   <div key={r.id} className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-2">
                     <div className="flex items-center justify-between">
@@ -318,33 +343,15 @@ export function DealerDesk({
                       </span>
                     </div>
                     <div className="font-mono text-[11px] text-slate-400">
-                      {r.phone} {r.gstin ? `• GSTIN: ${r.gstin}` : ''}
+                      {r.phone} {r.gstin ? `• GSTIN: ${r.gstin}` : ''}{' '}
+                      {r.assignedUsername ? `• Code/User: ${r.assignedUsername}` : ''}
                     </div>
                     {r.status === 'PENDING' && (
-                      <div className="grid grid-cols-3 gap-1.5 pt-1">
-                        <input
-                          value={draft.username}
-                          onChange={(e) =>
-                            setApproveDraft({ ...approveDraft, [r.id]: { ...draft, username: e.target.value } })
-                          }
-                          placeholder="Username"
-                          className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
-                        />
-                        <input
-                          value={draft.password}
-                          onChange={(e) =>
-                            setApproveDraft({ ...approveDraft, [r.id]: { ...draft, password: e.target.value } })
-                          }
-                          placeholder="Password"
-                          className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
-                        />
+                      <div className="grid grid-cols-4 gap-1.5 pt-1">
                         <select
-                          value={draft.clientGroup}
+                          value={group}
                           onChange={(e) =>
-                            setApproveDraft({
-                              ...approveDraft,
-                              [r.id]: { ...draft, clientGroup: e.target.value as ClientGroup },
-                            })
+                            setApproveGroup({ ...approveGroup, [r.id]: e.target.value as ClientGroup })
                           }
                           className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
                         >
@@ -354,8 +361,13 @@ export function DealerDesk({
                         <button
                           onClick={async () => {
                             try {
-                              await api.approveRegistration(r.id, draft);
-                              setOnboardMsg(`Approved ${r.firmName} (user: ${draft.username})`);
+                              const res = await api.approveRegistration(r.id, { clientGroup: group });
+                              setIssuedInvite({
+                                inviteCode: res.inviteCode,
+                                firmName: res.firmName,
+                                phone: res.phone,
+                              });
+                              setOnboardMsg(`Invite ${res.inviteCode} generated`);
                               loadRegistrations();
                               onRefresh();
                             } catch (err) {
@@ -364,7 +376,7 @@ export function DealerDesk({
                           }}
                           className="col-span-2 flex items-center justify-center gap-1 rounded bg-emerald-500 py-1 font-bold text-slate-950"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Create Login
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Invite
                         </button>
                         <button
                           onClick={async () => {
@@ -389,15 +401,18 @@ export function DealerDesk({
             e.preventDefault();
             try {
               const res = await api.createSubDealer(manualSub);
-              setOnboardMsg(`Added sub-dealer ${manualSub.firmName} (user: ${res.username})`);
+              setIssuedInvite({
+                inviteCode: res.inviteCode,
+                firmName: res.firmName,
+                phone: res.phone,
+              });
+              setOnboardMsg(`Invite ${res.inviteCode} generated`);
               setManualSub({
                 name: '',
                 firmName: '',
                 phone: '',
                 gstin: '',
                 clientGroup: 'GROUP_B',
-                username: '',
-                password: '',
               });
               onRefresh();
             } catch (err) {
@@ -408,7 +423,7 @@ export function DealerDesk({
         >
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">
             <UserPlus className="h-4 w-4" />
-            <span>Add Sub-Dealer Manually</span>
+            <span>Add Sub-Dealer Manually (Invite Code)</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -433,20 +448,12 @@ export function DealerDesk({
             placeholder="Firm / Jewellers Name *"
             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
           />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <input
-              required
-              value={manualSub.username}
-              onChange={(e) => setManualSub({ ...manualSub, username: e.target.value })}
-              placeholder="Username *"
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
-            />
-            <input
-              required
-              value={manualSub.password}
-              onChange={(e) => setManualSub({ ...manualSub, password: e.target.value })}
-              placeholder="Password *"
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
+              value={manualSub.gstin}
+              onChange={(e) => setManualSub({ ...manualSub, gstin: e.target.value.toUpperCase() })}
+              placeholder="GSTIN (Optional)"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-slate-100"
             />
             <select
               value={manualSub.clientGroup}
@@ -461,7 +468,7 @@ export function DealerDesk({
             type="submit"
             className="w-full rounded-lg bg-emerald-500 py-2 font-bold text-slate-950 hover:bg-emerald-400"
           >
-            Create Sub-Dealer Account
+            Create Account & Generate Invite Code
           </button>
         </form>
       </div>

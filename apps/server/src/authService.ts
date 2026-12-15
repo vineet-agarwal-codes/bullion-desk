@@ -36,7 +36,7 @@ export class AuthService {
       clientId: user.clientId,
       clientGroup: user.clientGroup,
       phone: user.phone,
-      exp: Date.now() + 24 * 60 * 60 * 1000,
+      exp: Date.now() + 365 * 24 * 60 * 60 * 1000, // 1 year — stays logged in until manual logout
     };
     const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
     const sig = createHmac('sha256', this.secret).update(encoded).digest('base64url');

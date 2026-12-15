@@ -41,8 +41,10 @@ export function App() {
         setView(res.user.role === 'ADMIN' ? 'DEALER' : 'CLIENT');
         if (res.user.clientId) setSelectedClientId(res.user.clientId);
       })
-      .catch(() => {
-        setAuthToken(null);
+      .catch((err: { status?: number }) => {
+        if (err?.status === 401) {
+          setAuthToken(null);
+        }
       })
       .finally(() => setAuthChecked(true));
   }, []);
