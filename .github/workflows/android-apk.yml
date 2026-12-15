@@ -33,15 +33,24 @@ jobs:
         working-directory: apps/web
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK & Verify Signature
         working-directory: apps/web/android
-        run: ./gradlew assembleDebug
+        env:
+          RELEASE_KEYSTORE_PATH: /tmp/shubh-release.jks
+          RELEASE_KEYSTORE_PASS: shubhbullion123
+          RELEASE_KEY_ALIAS: shubhdesk
+          RELEASE_KEY_PASS: shubhbullion123
+        run: |
+          keytool -genkeypair -v -keystore "$RELEASE_KEYSTORE_PATH" -keyalg RSA -keysize 2048 -validity 10000 -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_KEYSTORE_PASS" -keypass "$RELEASE_KEY_PASS" -dname "CN=Shubh Jewellers, O=BullionDesk, C=IN"
+          ./gradlew assembleRelease
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: shubh-jewellers-bulliondesk-apk
-          path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+          path: apps/web/android/app/build/outputs/apk/release/app-release.apk
 
   maestro-e2e:
     if: github.event_name == 'workflow_dispatch'
