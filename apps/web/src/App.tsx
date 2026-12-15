@@ -171,50 +171,37 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <nav className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1">
-              <button
-                data-testid="nav-client-board"
-                onClick={() => setView('CLIENT')}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  view === 'CLIENT'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Store className="h-3.5 w-3.5" />
-                Rate Board
-              </button>
+            {user && (
+              <nav className="hidden md:flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1">
+                {user.role === 'ADMIN' && (
+                  <>
+                    <button
+                      data-testid="nav-dealer-desk"
+                      onClick={() => setView('DEALER')}
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        view === 'DEALER'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <LayoutDashboard className="h-3.5 w-3.5" />
+                      Dealer Admin Desk
+                    </button>
+                    <button
+                      data-testid="nav-risk-suite"
+                      onClick={() => setView('RISK')}
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        view === 'RISK'
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Hedge & Risk Suite
+                    </button>
+                  </>
+                )}
 
-              {user?.role === 'ADMIN' && (
-                <>
-                  <button
-                    data-testid="nav-dealer-desk"
-                    onClick={() => setView('DEALER')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      view === 'DEALER'
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <LayoutDashboard className="h-3.5 w-3.5" />
-                    Dealer Admin Desk
-                  </button>
-                  <button
-                    data-testid="nav-risk-suite"
-                    onClick={() => setView('RISK')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      view === 'RISK'
-                        ? 'bg-sky-500 text-slate-950'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Hedge & Risk Suite
-                  </button>
-                </>
-              )}
-
-              {user && (
                 <button
                   data-testid="nav-tools"
                   onClick={() => setView('TOOLS')}
@@ -227,10 +214,10 @@ export function App() {
                   <Wrench className="h-3.5 w-3.5" />
                   Tools & KYC
                 </button>
-              )}
-            </nav>
+              </nav>
+            )}
 
-            {user ? (
+            {user && (
               <button
                 data-testid="logout-btn"
                 onClick={handleLogout}
@@ -239,32 +226,27 @@ export function App() {
                 <LogOut className="h-3.5 w-3.5" />
                 Logout
               </button>
-            ) : (
-              <button
-                data-testid="login-open-btn"
-                onClick={() => setShowLoginModal(true)}
-                className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                Login
-              </button>
             )}
           </div>
         </div>
       </header>
 
-      <TickerStrip
-        tick={market?.tick ?? null}
-        isFrozen={market?.isFrozen ?? false}
-        freezeReason={market?.freezeReason ?? null}
-      />
+      {view !== 'CLIENT' && (
+        <TickerStrip
+          tick={market?.tick ?? null}
+          isFrozen={market?.isFrozen ?? false}
+          freezeReason={market?.freezeReason ?? null}
+        />
+      )}
 
-      <main className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 pb-24 md:pb-6">
+      <main className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 pb-24">
         {view === 'CLIENT' && (
           <ClientBoard
             user={user}
+            tick={market?.tick ?? null}
             quotes={market?.quotes ?? []}
             isFrozen={market?.isFrozen ?? false}
+            freezeReason={market?.freezeReason ?? null}
             clients={clients}
             selectedClientId={selectedClient?.id ?? ''}
             onSelectClient={setSelectedClientId}
@@ -297,60 +279,65 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 flex items-center justify-around border-t border-slate-800 bg-slate-950/95 backdrop-blur py-2 px-1">
-        <button
-          onClick={() => setView('CLIENT')}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-            view === 'CLIENT' ? 'text-amber-400' : 'text-slate-400'
-          }`}
-        >
-          <Store className="h-4 w-4" />
-          <span>Rates</span>
-        </button>
-        {user ? (
-          <>
-            <button
-              onClick={() => setView('TOOLS')}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-                view === 'TOOLS' ? 'text-amber-400' : 'text-slate-400'
-              }`}
-            >
-              <Wrench className="h-4 w-4" />
-              <span>Tools & KYC</span>
-            </button>
-            {user.role === 'ADMIN' && (
-              <>
-                <button
-                  onClick={() => setView('DEALER')}
-                  className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-                    view === 'DEALER' ? 'text-amber-400' : 'text-slate-400'
-                  }`}
-                >
-                  <LayoutDashboard className="h-4 w-4" />
-                  <span>Desk</span>
-                </button>
-                <button
-                  onClick={() => setView('RISK')}
-                  className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-                    view === 'RISK' ? 'text-sky-400' : 'text-slate-400'
-                  }`}
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>Risk</span>
-                </button>
-              </>
-            )}
-          </>
-        ) : (
+      {/* Bottom Navigation Bar (Rate Board & Login always at bottom) */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-slate-950/95 backdrop-blur py-2 px-2">
+        <div className="mx-auto flex max-w-lg items-center justify-around">
           <button
-            onClick={() => setShowLoginModal(true)}
-            className="flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold text-amber-400"
+            data-testid="nav-client-board"
+            onClick={() => setView('CLIENT')}
+            className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+              view === 'CLIENT' ? 'text-amber-400' : 'text-slate-400 hover:text-slate-200'
+            }`}
           >
-            <LogIn className="h-4 w-4" />
-            <span>Login</span>
+            <Store className="h-4 w-4" />
+            <span>Rate Board</span>
           </button>
-        )}
+          {user ? (
+            <>
+              <button
+                data-testid="bottom-nav-tools"
+                onClick={() => setView('TOOLS')}
+                className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+                  view === 'TOOLS' ? 'text-amber-400' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Wrench className="h-4 w-4" />
+                <span>Tools & KYC</span>
+              </button>
+              {user.role === 'ADMIN' && (
+                <>
+                  <button
+                    onClick={() => setView('DEALER')}
+                    className={`md:hidden flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+                      view === 'DEALER' ? 'text-amber-400' : 'text-slate-400'
+                    }`}
+                  >
+                    <LayoutDashboard className="h-4 w-4" />
+                    <span>Desk</span>
+                  </button>
+                  <button
+                    onClick={() => setView('RISK')}
+                    className={`md:hidden flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+                      view === 'RISK' ? 'text-sky-400' : 'text-slate-400'
+                    }`}
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>Risk</span>
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <button
+              data-testid="login-open-btn"
+              onClick={() => setShowLoginModal(true)}
+              className="flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold text-amber-400 hover:text-amber-300"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Login</span>
+            </button>
+          )}
+        </div>
       </nav>
     </div>
   );

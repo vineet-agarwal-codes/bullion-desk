@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type {
   AuthUser,
   ClientProfile,
+  McxTick,
+  MetalType,
   Order,
   OrderSide,
   OrderType,
@@ -10,16 +12,19 @@ import type {
 } from '@bullion-desk/shared';
 import { calculateOrderFinancials } from '@bullion-desk/shared';
 import {
+  Activity,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Clock,
   Coins,
+  Lock,
   Minus,
   Plus,
   Share2,
   ShieldAlert,
+  Unlock,
   Wallet,
 } from 'lucide-react';
 import { api } from '../api';
@@ -27,8 +32,10 @@ import { shareContent } from '../share';
 
 interface Props {
   user: AuthUser | null;
+  tick: McxTick | null;
   quotes: ScripQuote[];
   isFrozen: boolean;
+  freezeReason: string | null;
   clients: ClientProfile[];
   selectedClientId: string;
   onSelectClient: (id: string) => void;
@@ -39,8 +46,10 @@ interface Props {
 
 export function ClientBoard({
   user,
+  tick,
   quotes,
   isFrozen,
+  freezeReason,
   clients,
   selectedClientId,
   onSelectClient,
@@ -48,6 +57,7 @@ export function ClientBoard({
   onOrderChanged,
   onRequestLogin,
 }: Props) {
+  const [activeMetal, setActiveMetal] = useState<MetalType>('GOLD');
   const [settlementFilter, setSettlementFilter] = useState<'ALL' | SettlementType>('ALL');
   const [ticket, setTicket] = useState<{
     quote: ScripQuote;
@@ -282,6 +292,92 @@ export function ClientBoard({
         </div>
       )}
 
+      {/* Gold / Silver Screen Switcher + Dedicated Live MCX Banner */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          data-testid="select-metal-gold"
+          onClick={() => setActiveMetal('GOLD')}
+          className={`flex items-center justify-between rounded-xl border p-3 sm:p-3.5 text-left transition ${
+            activeMetal === 'GOLD'
+              ? 'border-amber-500 bg-amber-500/15 shadow-lg shadow-amber-500/10'
+              : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+          }`}
+        >
+          <div>
+            <div className="text-xs sm:text-sm font-bold text-amber-400">GOLD (10g)</div>
+            <div className="font-mono text-xs sm:text-base font-bold text-slate-100 mt-0.5">
+              {tick ? `₹${tick.goldMcx.toLocaleString('en-IN')}` : '—'}
+            </div>
+          </div>
+          <Coins className="h-5 w-5 text-amber-400 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="select-metal-silver"
+          onClick={() => setActiveMetal('SILVER')}
+          className={`flex items-center justify-between rounded-xl border p-3 sm:p-3.5 text-left transition ${
+            activeMetal === 'SILVER'
+              ? 'border-slate-300 bg-slate-800/90 shadow-lg'
+              : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+          }`}
+        >
+          <div>
+            <div className="text-xs sm:text-sm font-bold text-slate-200">SILVER (1kg)</div>
+            <div className="font-mono text-xs sm:text-base font-bold text-slate-100 mt-0.5">
+              {tick ? `₹${tick.silverMcx.toLocaleString('en-IN')}` : '—'}
+            </div>
+          </div>
+          <Coins className="h-5 w-5 text-slate-300 shrink-0" />
+        </button>
+      </div>
+
+      {/* Dedicated Live MCX Banner for the Selected Metal Screen */}
+      <div
+        data-testid="active-metal-mcx-banner"
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+          activeMetal === 'GOLD'
+            ? 'border-amber-500/35 bg-amber-500/10'
+            : 'border-slate-700 bg-slate-900/80'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Activity className="h-4 w-4 text-emerald-400 animate-pulse shrink-0" />
+          <div>
+            <span className="text-slate-400">
+              {activeMetal === 'GOLD' ? 'LIVE MCX GOLD (10g): ' : 'LIVE MCX SILVER (1kg): '}
+            </span>
+            <span
+              className={`font-mono text-sm sm:text-base font-bold ${
+                activeMetal === 'GOLD' ? 'text-amber-400' : 'text-slate-100'
+              }`}
+            >
+              {tick
+                ? `₹${(activeMetal === 'GOLD' ? tick.goldMcx : tick.silverMcx).toLocaleString('en-IN')}`
+                : '—'}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-[11px]">
+          {tick && (
+            <span className="text-slate-400 font-mono">
+              COMEX ${activeMetal === 'GOLD' ? tick.goldComex : tick.silverComex} • ₹{tick.usdInr}/$
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+              isFrozen
+                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+            }`}
+          >
+            {isFrozen ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+            {isFrozen ? `FROZEN${freezeReason ? ` (${freezeReason})` : ''}` : 'LIVE'}
+          </span>
+        </div>
+      </div>
+
       {/* Client Context & Settlement Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 sm:p-4">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -458,13 +554,12 @@ export function ClientBoard({
         </div>
       )}
 
-      {/* Mobile Rate Board Cards — Separate Gold & Silver Sections */}
+      {/* Mobile Rate Board Cards — Active Metal Screen Only */}
       <div className="md:hidden space-y-5">
         {(
-          [
-            ['GOLD', 'Gold Rates (10g / Coins)', goldQuotes, 'text-amber-400 border-amber-500/30'],
-            ['SILVER', 'Silver Rates (1kg / 30kg Peti / Coins)', silverQuotes, 'text-slate-200 border-slate-700'],
-          ] as const
+          activeMetal === 'GOLD'
+            ? ([['GOLD', 'Gold Rates (10g / Coins)', goldQuotes, 'text-amber-400 border-amber-500/30']] as const)
+            : ([['SILVER', 'Silver Rates (1kg / 30kg Peti / Coins)', silverQuotes, 'text-slate-200 border-slate-700']] as const)
         ).map(([metalKey, sectionTitle, sectionQuotes, accent]) =>
           sectionQuotes.length > 0 ? (
             <div key={metalKey} className="space-y-2.5">
@@ -552,13 +647,12 @@ export function ClientBoard({
         )}
       </div>
 
-      {/* Desktop Live Rate Board — Separate Gold & Silver Sections */}
+      {/* Desktop Live Rate Board — Active Metal Screen Only */}
       <div className="hidden md:block space-y-5">
         {(
-          [
-            ['GOLD', 'Gold Rates (10g / Coins)', goldQuotes, 'text-amber-400'],
-            ['SILVER', 'Silver Rates (1kg / 30kg Peti / Coins)', silverQuotes, 'text-slate-200'],
-          ] as const
+          activeMetal === 'GOLD'
+            ? ([['GOLD', 'Gold Rates (10g / Coins)', goldQuotes, 'text-amber-400']] as const)
+            : ([['SILVER', 'Silver Rates (1kg / 30kg Peti / Coins)', silverQuotes, 'text-slate-200']] as const)
         ).map(([metalKey, sectionTitle, sectionQuotes, titleColor]) =>
           sectionQuotes.length > 0 ? (
             <div key={metalKey} className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60 shadow-xl">
