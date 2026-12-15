@@ -239,7 +239,10 @@ export function App() {
         />
       )}
 
-      <main className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 pb-24">
+      <main
+        className="mx-auto max-w-7xl px-3 sm:px-4 pt-4 sm:pt-6"
+        style={{ paddingBottom: 'calc(7rem + env(safe-area-inset-bottom, 0px))' }}
+      >
         {view === 'CLIENT' && (
           <ClientBoard
             user={user}
@@ -280,7 +283,10 @@ export function App() {
       </main>
 
       {/* Bottom Navigation Bar (Rate Board & Login always at bottom) */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-slate-950/95 backdrop-blur py-2 px-2">
+      <nav
+        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-slate-950/95 backdrop-blur py-2 px-2"
+        style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom, 0px))' }}
+      >
         <div className="mx-auto flex max-w-lg items-center justify-around">
           <button
             data-testid="nav-client-board"
