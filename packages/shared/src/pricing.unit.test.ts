@@ -85,11 +85,12 @@ describe('calculateScripQuote', () => {
     expect(quote.buyRate).toBe(2823000);
   });
 
-  it('adjusts spread by client group (GROUP_A tighter, PUBLIC wider)', () => {
+  it('keeps rates uniform across all client groups', () => {
     const vip = calculateScripQuote(sampleTick, gold999Rtgs, 'GROUP_A', false);
+    const std = calculateScripQuote(sampleTick, gold999Rtgs, 'GROUP_B', false);
     const pub = calculateScripQuote(sampleTick, gold999Rtgs, 'PUBLIC', false);
-    expect(vip.sellRate).toBe(78200);
-    expect(pub.sellRate).toBe(78400);
+    expect(vip.sellRate).toBe(std.sellRate);
+    expect(pub.sellRate).toBe(std.sellRate);
   });
 
   it('marks quote as frozen when Kill Switch is active', () => {

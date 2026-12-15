@@ -243,50 +243,71 @@ export function ClientBoard({
     <div className="space-y-4 sm:space-y-6">
       {/* Dual Ledger (Khata) Summary Strip on Top (Logged-in users only) */}
       {selectedClient && (
-        <div
-          data-testid="khata-top-panel"
-          className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 rounded-xl border border-amber-500/25 bg-slate-900/80 p-2.5 sm:p-4"
-        >
-          <div className="col-span-2 sm:col-span-1 flex items-center justify-between sm:justify-start gap-2 sm:gap-3 rounded-lg bg-slate-950/80 px-3 py-2.5 sm:px-4 sm:py-3 border border-slate-800">
-            <div className="flex items-center gap-2">
-              <Wallet className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-400 shrink-0" />
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                Khata Cash
+        <div className="space-y-2">
+          {user?.role === 'ADMIN' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                Sub-Dealer Khata & Orders:
+              </span>
+              <select
+                data-testid="client-selector"
+                value={selectedClient.id}
+                onChange={(e) => onSelectClient(e.target.value)}
+                className="flex-1 sm:flex-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-100 focus:border-amber-500 focus:outline-none"
+              >
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.firmName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div
+            data-testid="khata-top-panel"
+            className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 rounded-xl border border-amber-500/25 bg-slate-900/80 p-2.5 sm:p-4"
+          >
+            <div className="col-span-2 sm:col-span-1 flex items-center justify-between sm:justify-start gap-2 sm:gap-3 rounded-lg bg-slate-950/80 px-3 py-2.5 sm:px-4 sm:py-3 border border-slate-800">
+              <div className="flex items-center gap-2">
+                <Wallet className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-400 shrink-0" />
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Khata Cash
+                </div>
+              </div>
+              <div
+                className="font-mono text-sm sm:text-base font-bold text-slate-100 whitespace-nowrap"
+                data-testid="client-cash-balance"
+              >
+                ₹{selectedClient.cashBalanceInr.toLocaleString('en-IN')}
               </div>
             </div>
-            <div
-              className="font-mono text-sm sm:text-base font-bold text-slate-100 whitespace-nowrap"
-              data-testid="client-cash-balance"
-            >
-              ₹{selectedClient.cashBalanceInr.toLocaleString('en-IN')}
-            </div>
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-3 rounded-lg bg-slate-950/80 px-3 py-2.5 sm:px-4 sm:py-3 border border-slate-800">
-            <div className="flex items-center gap-1.5">
-              <Coins className="h-3.5 w-3.5 sm:h-5 sm:w-5 text-amber-400 shrink-0" />
-              <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400">
-                Fine Gold
+            <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-3 rounded-lg bg-slate-950/80 px-3 py-2.5 sm:px-4 sm:py-3 border border-slate-800">
+              <div className="flex items-center gap-1.5">
+                <Coins className="h-3.5 w-3.5 sm:h-5 sm:w-5 text-amber-400 shrink-0" />
+                <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400">
+                  Fine Gold
+                </div>
+              </div>
+              <div
+                className="font-mono text-sm sm:text-base font-bold text-amber-400 whitespace-nowrap"
+                data-testid="client-gold-balance"
+              >
+                {selectedClient.metalBalanceGoldGrams.toFixed(2)} g
               </div>
             </div>
-            <div
-              className="font-mono text-sm sm:text-base font-bold text-amber-400 whitespace-nowrap"
-              data-testid="client-gold-balance"
-            >
-              {selectedClient.metalBalanceGoldGrams.toFixed(2)} g
-            </div>
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-3 rounded-lg bg-slate-950/80 px-3 py-2.5 sm:px-4 sm:py-3 border border-slate-800">
-            <div className="flex items-center gap-1.5">
-              <Coins className="h-3.5 w-3.5 sm:h-5 sm:w-5 text-slate-300 shrink-0" />
-              <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400">
-                Fine Silver
+            <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-3 rounded-lg bg-slate-950/80 px-3 py-2.5 sm:px-4 sm:py-3 border border-slate-800">
+              <div className="flex items-center gap-1.5">
+                <Coins className="h-3.5 w-3.5 sm:h-5 sm:w-5 text-slate-300 shrink-0" />
+                <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400">
+                  Fine Silver
+                </div>
               </div>
-            </div>
-            <div
-              className="font-mono text-sm sm:text-base font-bold text-slate-200 whitespace-nowrap"
-              data-testid="client-silver-balance"
-            >
-              {(selectedClient.metalBalanceSilverGrams / 1000).toFixed(3)} kg
+              <div
+                className="font-mono text-sm sm:text-base font-bold text-slate-200 whitespace-nowrap"
+                data-testid="client-silver-balance"
+              >
+                {(selectedClient.metalBalanceSilverGrams / 1000).toFixed(3)} kg
+              </div>
             </div>
           </div>
         </div>
@@ -378,26 +399,13 @@ export function ClientBoard({
         </div>
       </div>
 
-      {/* Client Context & Settlement Tabs */}
+      {/* Rate Board Filter & Share Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 sm:p-4">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-slate-400">
-            Account:
+            Rates:
           </span>
-          {user?.role === 'ADMIN' ? (
-            <select
-              data-testid="client-selector"
-              value={selectedClient?.id ?? ''}
-              onChange={(e) => onSelectClient(e.target.value)}
-              className="flex-1 sm:flex-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-100 focus:border-amber-500 focus:outline-none"
-            >
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.firmName} ({c.clientGroup})
-                </option>
-              ))}
-            </select>
-          ) : user ? (
+          {user && user.role !== 'ADMIN' ? (
             <span
               data-testid="logged-in-firm"
               className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs sm:text-sm font-semibold text-emerald-300"
@@ -409,7 +417,7 @@ export function ClientBoard({
               data-testid="public-rate-badge"
               className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300"
             >
-              Public Live Rates
+              Standard Live Rates
             </span>
           )}
         </div>

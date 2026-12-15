@@ -1,9 +1,9 @@
 import type { ClientGroup, McxTick, ScripConfig, ScripQuote } from './types.js';
 
 export const GROUP_SPREAD_ADJUSTMENT: Record<ClientGroup, number> = {
-  GROUP_A: -50, // VIP wholesale buyers get tighter spread
-  GROUP_B: 0,   // Standard sub-dealers
-  PUBLIC: 150,  // Unregistered / public view sees wider spread
+  GROUP_A: 0, // Uniform rates for all sub-dealers (can be customized per tier later)
+  GROUP_B: 0,
+  PUBLIC: 0,
 };
 
 /**
