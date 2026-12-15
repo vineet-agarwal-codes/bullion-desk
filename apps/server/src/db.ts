@@ -172,6 +172,21 @@ export function initDatabase(dbPath: string = './bullion-desk.db'): Database.Dat
       charge_inr REAL NOT NULL,
       estimated_hours TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS registration_requests (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      firm_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT,
+      city TEXT NOT NULL,
+      gstin TEXT,
+      notes TEXT,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      assigned_username TEXT,
+      created_at INTEGER NOT NULL,
+      reviewed_at INTEGER
+    );
   `);
 
   seedInitialData(db);

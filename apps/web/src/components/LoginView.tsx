@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AuthUser } from '@bullion-desk/shared';
-import { Crown, KeyRound, ShieldAlert, ShieldCheck, Store } from 'lucide-react';
+import { CheckCircle2, Crown, KeyRound, ShieldAlert, ShieldCheck, Store, UserPlus } from 'lucide-react';
 import { api, setAuthToken } from '../api';
 
 interface Props {
@@ -16,10 +16,23 @@ const DEMO_ACCOUNTS = [
 ];
 
 export function LoginView({ onLogin, onClose }: Props) {
+  const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Registration request state (manual approval by Shubh Jewellers)
+  const [regForm, setRegForm] = useState({
+    name: '',
+    firmName: '',
+    phone: '',
+    city: '',
+    gstin: '',
+    email: '',
+    notes: '',
+  });
+  const [regSuccess, setRegSuccess] = useState(false);
 
   const performLogin = async (u: string, p: string) => {
     setLoading(true);
@@ -35,9 +48,23 @@ export function LoginView({ onLogin, onClose }: Props) {
     }
   };
 
+  const handleRegisterRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      await api.submitRegistrationRequest(regForm);
+      setRegSuccess(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-2xl space-y-6">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-2xl space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500 text-slate-950">
@@ -61,6 +88,37 @@ export function LoginView({ onLogin, onClose }: Props) {
           )}
         </div>
 
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950 p-1 border border-slate-800">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('LOGIN');
+              setError(null);
+            }}
+            className={`rounded-lg py-2 text-xs font-bold transition ${
+              mode === 'LOGIN' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            data-testid="tab-register-request"
+            onClick={() => {
+              setMode('REGISTER');
+              setError(null);
+              setRegSuccess(false);
+            }}
+            className={`rounded-lg py-2 text-xs font-bold transition ${
+              mode === 'REGISTER'
+                ? 'bg-amber-500 text-slate-950'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            New Sub-Dealer
+          </button>
+        </div>
+
         {error && (
           <div
             data-testid="login-error"
@@ -70,6 +128,87 @@ export function LoginView({ onLogin, onClose }: Props) {
             <span>{error}</span>
           </div>
         )}
+
+        {mode === 'REGISTER' ? (
+          regSuccess ? (
+            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-2 text-xs text-emerald-200">
+              <div className="flex items-center gap-2 font-bold text-sm text-emerald-300">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Request Sent to Shubh Jewellers</span>
+              </div>
+              <p className="text-slate-300">
+                Our Kucha Mahajani desk will verify your firm details and share your login credentials
+                after manual approval. For urgent onboarding, call <strong>+91 99999-99999</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={() => setMode('LOGIN')}
+                className="w-full rounded-lg bg-emerald-500 py-2 font-bold text-slate-950"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleRegisterRequest} className="space-y-3 text-xs">
+              <p className="text-slate-400">
+                Submit your firm details. Accounts are activated manually after verification by Shubh Jewellers.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  required
+                  value={regForm.name}
+                  onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
+                  placeholder="Contact Person Name *"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                />
+                <input
+                  required
+                  value={regForm.phone}
+                  onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
+                  placeholder="Mobile (+91...) *"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                />
+              </div>
+              <input
+                required
+                value={regForm.firmName}
+                onChange={(e) => setRegForm({ ...regForm, firmName: e.target.value })}
+                placeholder="Firm / Jewellers Name *"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  required
+                  value={regForm.city}
+                  onChange={(e) => setRegForm({ ...regForm, city: e.target.value })}
+                  placeholder="City / Market *"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                />
+                <input
+                  value={regForm.gstin}
+                  onChange={(e) => setRegForm({ ...regForm, gstin: e.target.value.toUpperCase() })}
+                  placeholder="GSTIN (Optional)"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-slate-100"
+                />
+              </div>
+              <input
+                value={regForm.email}
+                onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                placeholder="Email (Optional)"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                <UserPlus className="h-4 w-4" />
+                {loading ? 'Submitting...' : 'Request Account Approval'}
+              </button>
+            </form>
+          )
+        ) : (
+          <>
 
         <form
           onSubmit={(e) => {
@@ -145,6 +284,8 @@ export function LoginView({ onLogin, onClose }: Props) {
             ))}
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

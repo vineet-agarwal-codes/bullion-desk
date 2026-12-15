@@ -288,4 +288,66 @@ export const api = {
         forecast: string;
       }>;
     }>('/api/market/insights'),
+  submitRegistrationRequest: (payload: {
+    name: string;
+    firmName: string;
+    phone: string;
+    email?: string;
+    city: string;
+    gstin?: string;
+    notes?: string;
+  }) =>
+    request<{ id: string; status: string }>('/api/auth/register-request', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getRegistrations: () =>
+    request<
+      Array<{
+        id: string;
+        name: string;
+        firmName: string;
+        phone: string;
+        email: string | null;
+        city: string;
+        gstin: string | null;
+        notes: string | null;
+        status: 'PENDING' | 'APPROVED' | 'REJECTED';
+        assignedUsername: string | null;
+        createdAt: number;
+      }>
+    >('/api/admin/registrations'),
+  approveRegistration: (
+    id: string,
+    payload: {
+      clientGroup: ClientGroup;
+      maxGoldGrams?: number;
+      maxSilverKg?: number;
+      username: string;
+      password: string;
+    }
+  ) =>
+    request<{ id: string; status: string }>(`/api/admin/registrations/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  rejectRegistration: (id: string) =>
+    request<{ id: string; status: string }>(`/api/admin/registrations/${id}/reject`, {
+      method: 'POST',
+    }),
+  createSubDealer: (payload: {
+    name: string;
+    firmName: string;
+    phone: string;
+    gstin?: string;
+    clientGroup: ClientGroup;
+    maxGoldGrams?: number;
+    maxSilverKg?: number;
+    username: string;
+    password: string;
+  }) =>
+    request<{ clientId: string; userId: string; username: string }>('/api/admin/subdealers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import type { Order, ScripConfig, ScripQuote } from '@bullion-desk/shared';
-import { Download, Lock, RefreshCw, Unlock } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import type { ClientGroup, Order, ScripConfig, ScripQuote } from '@bullion-desk/shared';
+import { CheckCircle2, Download, Lock, RefreshCw, Unlock, UserPlus, XCircle } from 'lucide-react';
 import { api } from '../api';
 import { VoiceCommandBar } from './VoiceCommandBar';
 
@@ -33,6 +33,35 @@ export function DealerDesk({
   onRefresh,
 }: Props) {
   const [reasonInput, setReasonInput] = useState(freezeReason ?? 'High Volatility');
+  const [registrations, setRegistrations] = useState<
+    Awaited<ReturnType<typeof api.getRegistrations>>
+  >([]);
+  const [onboardMsg, setOnboardMsg] = useState<string | null>(null);
+  const [manualSub, setManualSub] = useState({
+    name: '',
+    firmName: '',
+    phone: '',
+    gstin: '',
+    clientGroup: 'GROUP_B' as ClientGroup,
+    username: '',
+    password: '',
+  });
+  const [approveDraft, setApproveDraft] = useState<
+    Record<string, { username: string; password: string; clientGroup: ClientGroup }>
+  >({});
+
+  const loadRegistrations = useCallback(async () => {
+    try {
+      const list = await api.getRegistrations();
+      setRegistrations(list);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    loadRegistrations();
+  }, [loadRegistrations]);
 
   const adjustOffset = async (scrip: ScripConfig, delta: number) => {
     await api.updateScrip(scrip.id, { manualOffset: scrip.manualOffset + delta });
@@ -248,6 +277,193 @@ export function DealerDesk({
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Sub-Dealer Registration Approvals & Manual Onboarding */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+              Pending Sub-Dealer Requests ({registrations.filter((r) => r.status === 'PENDING').length})
+            </h3>
+            {onboardMsg && <span className="text-xs text-emerald-300">{onboardMsg}</span>}
+          </div>
+          {registrations.length === 0 ? (
+            <div className="text-xs text-slate-500 py-4">No sub-dealer registration requests yet.</div>
+          ) : (
+            <div className="space-y-2.5 max-h-72 overflow-y-auto text-xs">
+              {registrations.map((r) => {
+                const draft = approveDraft[r.id] ?? {
+                  username: r.firmName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'subdealer',
+                  password: 'pass' + r.phone.slice(-4),
+                  clientGroup: 'GROUP_B' as ClientGroup,
+                };
+                return (
+                  <div key={r.id} className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-slate-100">{r.firmName}</span>{' '}
+                        <span className="text-slate-400">({r.name} • {r.city})</span>
+                      </div>
+                      <span
+                        className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                          r.status === 'APPROVED'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : r.status === 'REJECTED'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-400">
+                      {r.phone} {r.gstin ? `• GSTIN: ${r.gstin}` : ''}
+                    </div>
+                    {r.status === 'PENDING' && (
+                      <div className="grid grid-cols-3 gap-1.5 pt-1">
+                        <input
+                          value={draft.username}
+                          onChange={(e) =>
+                            setApproveDraft({ ...approveDraft, [r.id]: { ...draft, username: e.target.value } })
+                          }
+                          placeholder="Username"
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+                        />
+                        <input
+                          value={draft.password}
+                          onChange={(e) =>
+                            setApproveDraft({ ...approveDraft, [r.id]: { ...draft, password: e.target.value } })
+                          }
+                          placeholder="Password"
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+                        />
+                        <select
+                          value={draft.clientGroup}
+                          onChange={(e) =>
+                            setApproveDraft({
+                              ...approveDraft,
+                              [r.id]: { ...draft, clientGroup: e.target.value as ClientGroup },
+                            })
+                          }
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+                        >
+                          <option value="GROUP_A">GROUP_A (VIP)</option>
+                          <option value="GROUP_B">GROUP_B (Std)</option>
+                        </select>
+                        <button
+                          onClick={async () => {
+                            try {
+                              await api.approveRegistration(r.id, draft);
+                              setOnboardMsg(`Approved ${r.firmName} (user: ${draft.username})`);
+                              loadRegistrations();
+                              onRefresh();
+                            } catch (err) {
+                              setOnboardMsg((err as Error).message);
+                            }
+                          }}
+                          className="col-span-2 flex items-center justify-center gap-1 rounded bg-emerald-500 py-1 font-bold text-slate-950"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Create Login
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await api.rejectRegistration(r.id);
+                            loadRegistrations();
+                          }}
+                          className="flex items-center justify-center gap-1 rounded bg-rose-500/20 py-1 font-semibold text-rose-300"
+                        >
+                          <XCircle className="h-3.5 w-3.5" /> Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const res = await api.createSubDealer(manualSub);
+              setOnboardMsg(`Added sub-dealer ${manualSub.firmName} (user: ${res.username})`);
+              setManualSub({
+                name: '',
+                firmName: '',
+                phone: '',
+                gstin: '',
+                clientGroup: 'GROUP_B',
+                username: '',
+                password: '',
+              });
+              onRefresh();
+            } catch (err) {
+              setOnboardMsg((err as Error).message);
+            }
+          }}
+          className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5 text-xs"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+            <UserPlus className="h-4 w-4" />
+            <span>Add Sub-Dealer Manually</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              required
+              value={manualSub.name}
+              onChange={(e) => setManualSub({ ...manualSub, name: e.target.value })}
+              placeholder="Owner Name *"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
+            />
+            <input
+              required
+              value={manualSub.phone}
+              onChange={(e) => setManualSub({ ...manualSub, phone: e.target.value })}
+              placeholder="Mobile (+91...) *"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
+            />
+          </div>
+          <input
+            required
+            value={manualSub.firmName}
+            onChange={(e) => setManualSub({ ...manualSub, firmName: e.target.value })}
+            placeholder="Firm / Jewellers Name *"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <input
+              required
+              value={manualSub.username}
+              onChange={(e) => setManualSub({ ...manualSub, username: e.target.value })}
+              placeholder="Username *"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
+            />
+            <input
+              required
+              value={manualSub.password}
+              onChange={(e) => setManualSub({ ...manualSub, password: e.target.value })}
+              placeholder="Password *"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
+            />
+            <select
+              value={manualSub.clientGroup}
+              onChange={(e) => setManualSub({ ...manualSub, clientGroup: e.target.value as ClientGroup })}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100"
+            >
+              <option value="GROUP_A">GROUP_A (VIP)</option>
+              <option value="GROUP_B">GROUP_B (Standard)</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-emerald-500 py-2 font-bold text-slate-950 hover:bg-emerald-400"
+          >
+            Create Sub-Dealer Account
+          </button>
+        </form>
       </div>
     </div>
   );

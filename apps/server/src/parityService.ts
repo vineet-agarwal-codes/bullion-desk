@@ -2,12 +2,29 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type {
   BankDetail,
+  ClientGroup,
   DealerBroadcast,
   DeliveryChargeItem,
   KycSubmission,
   RateAlert,
   ScripQuote,
 } from '@bullion-desk/shared';
+import { hashPassword } from './authService.js';
+
+export interface RegistrationRequest {
+  id: string;
+  name: string;
+  firmName: string;
+  phone: string;
+  email: string | null;
+  city: string;
+  gstin: string | null;
+  notes: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  assignedUsername: string | null;
+  createdAt: number;
+  reviewedAt: number | null;
+}
 
 export class ParityService {
   constructor(private db: Database.Database) {}
@@ -275,5 +292,180 @@ export class ParityService {
       status: String(r.status) as KycSubmission['status'],
       updatedAt: Number(r.updated_at),
     };
+  }
+
+  // --- Sub-Dealer Registration Requests & Manual Approval ---
+
+  createRegistrationRequest(input: {
+    name: string;
+    firmName: string;
+    phone: string;
+    email?: string;
+    city: string;
+    gstin?: string;
+    notes?: string;
+  }): RegistrationRequest {
+    const phone = input.phone.trim();
+    const existingClient = this.db
+      .prepare('SELECT id FROM clients WHERE phone = ?')
+      .get(phone);
+    if (existingClient) {
+      throw new Error('This mobile number is already registered. Please sign in or contact desk.');
+    }
+    const req: RegistrationRequest = {
+      id: randomUUID(),
+      name: input.name.trim(),
+      firmName: input.firmName.trim(),
+      phone,
+      email: input.email?.trim() || null,
+      city: input.city.trim(),
+      gstin: input.gstin?.trim().toUpperCase() || null,
+      notes: input.notes?.trim() || null,
+      status: 'PENDING',
+      assignedUsername: null,
+      createdAt: Date.now(),
+      reviewedAt: null,
+    };
+    this.db
+      .prepare(
+        `INSERT INTO registration_requests (id, name, firm_name, phone, email, city, gstin, notes, status, assigned_username, created_at, reviewed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL, ?, NULL)`
+      )
+      .run(
+        req.id,
+        req.name,
+        req.firmName,
+        req.phone,
+        req.email,
+        req.city,
+        req.gstin,
+        req.notes,
+        req.createdAt
+      );
+    return req;
+  }
+
+  listRegistrationRequests(): RegistrationRequest[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM registration_requests
+         ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, created_at DESC`
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      firmName: String(r.firm_name),
+      phone: String(r.phone),
+      email: r.email ? String(r.email) : null,
+      city: String(r.city),
+      gstin: r.gstin ? String(r.gstin) : null,
+      notes: r.notes ? String(r.notes) : null,
+      status: String(r.status) as RegistrationRequest['status'],
+      assignedUsername: r.assigned_username ? String(r.assigned_username) : null,
+      createdAt: Number(r.created_at),
+      reviewedAt: r.reviewed_at ? Number(r.reviewed_at) : null,
+    }));
+  }
+
+  createSubDealerAccount(input: {
+    name: string;
+    firmName: string;
+    phone: string;
+    gstin?: string | null;
+    clientGroup: ClientGroup;
+    maxGoldGrams?: number;
+    maxSilverKg?: number;
+    username: string;
+    password: string;
+  }): { clientId: string; userId: string; username: string } {
+    const username = input.username.trim().toLowerCase();
+    const phone = input.phone.trim();
+    if (this.db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
+      throw new Error(`Username "${username}" is already taken`);
+    }
+    if (this.db.prepare('SELECT id FROM clients WHERE phone = ?').get(phone)) {
+      throw new Error(`Phone "${phone}" is already registered`);
+    }
+    const clientId = `client-${randomUUID().slice(0, 8)}`;
+    const userId = `user-${randomUUID().slice(0, 8)}`;
+
+    const txn = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO clients (id, name, firm_name, phone, gstin, client_group, max_silver_kg, max_gold_grams, cash_balance_inr, metal_balance_gold_grams, metal_balance_silver_grams, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1)`
+        )
+        .run(
+          clientId,
+          input.name.trim(),
+          input.firmName.trim(),
+          phone,
+          input.gstin ?? null,
+          input.clientGroup,
+          input.maxSilverKg ?? 150,
+          input.maxGoldGrams ?? 2000
+        );
+
+      this.db
+        .prepare(
+          `INSERT INTO users (id, username, password_hash, role, display_name, client_id, phone)
+           VALUES (?, ?, ?, 'SUB_DEALER', ?, ?, ?)`
+        )
+        .run(userId, username, hashPassword(input.password), input.firmName.trim(), clientId, phone);
+    });
+    txn.immediate();
+    return { clientId, userId, username };
+  }
+
+  approveRegistrationRequest(
+    id: string,
+    options: {
+      clientGroup: ClientGroup;
+      maxGoldGrams?: number;
+      maxSilverKg?: number;
+      username: string;
+      password: string;
+    }
+  ): RegistrationRequest {
+    const row = this.db
+      .prepare('SELECT * FROM registration_requests WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    if (!row) throw new Error('Registration request not found');
+    if (String(row.status) !== 'PENDING') {
+      throw new Error('Registration request already reviewed');
+    }
+
+    const created = this.createSubDealerAccount({
+      name: String(row.name),
+      firmName: String(row.firm_name),
+      phone: String(row.phone),
+      gstin: row.gstin ? String(row.gstin) : null,
+      clientGroup: options.clientGroup,
+      maxGoldGrams: options.maxGoldGrams,
+      maxSilverKg: options.maxSilverKg,
+      username: options.username,
+      password: options.password,
+    });
+
+    const now = Date.now();
+    this.db
+      .prepare(
+        `UPDATE registration_requests SET status = 'APPROVED', assigned_username = ?, reviewed_at = ? WHERE id = ?`
+      )
+      .run(created.username, now, id);
+
+    return this.listRegistrationRequests().find((r) => r.id === id)!;
+  }
+
+  rejectRegistrationRequest(id: string): RegistrationRequest {
+    const now = Date.now();
+    const res = this.db
+      .prepare(
+        `UPDATE registration_requests SET status = 'REJECTED', reviewed_at = ? WHERE id = ? AND status = 'PENDING'`
+      )
+      .run(now, id);
+    if (res.changes === 0) throw new Error('Pending registration request not found');
+    return this.listRegistrationRequests().find((r) => r.id === id)!;
   }
 }

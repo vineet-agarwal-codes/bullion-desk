@@ -750,6 +750,81 @@ export async function createApp(options: AppOptions = {}): Promise<{
     };
   });
 
+  app.post('/api/auth/register-request', async (req, reply) => {
+    const schema = z.object({
+      name: z.string().min(2),
+      firmName: z.string().min(2),
+      phone: z.string().min(8),
+      email: z.string().optional(),
+      city: z.string().min(2),
+      gstin: z.string().optional(),
+      notes: z.string().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    try {
+      return reply.status(201).send(parity.createRegistrationRequest(parsed.data));
+    } catch (err) {
+      return reply.status(409).send({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/admin/registrations', async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    return parity.listRegistrationRequests();
+  });
+
+  app.post('/api/admin/registrations/:id/approve', async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const { id } = req.params as { id: string };
+    const schema = z.object({
+      clientGroup: ClientGroupSchema.default('GROUP_B'),
+      maxGoldGrams: z.number().positive().optional(),
+      maxSilverKg: z.number().positive().optional(),
+      username: z.string().min(3),
+      password: z.string().min(4),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    try {
+      return parity.approveRegistrationRequest(id, parsed.data);
+    } catch (err) {
+      return reply.status(400).send({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/registrations/:id/reject', async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const { id } = req.params as { id: string };
+    try {
+      return parity.rejectRegistrationRequest(id);
+    } catch (err) {
+      return reply.status(400).send({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/subdealers', async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const schema = z.object({
+      name: z.string().min(2),
+      firmName: z.string().min(2),
+      phone: z.string().min(8),
+      gstin: z.string().optional(),
+      clientGroup: ClientGroupSchema.default('GROUP_B'),
+      maxGoldGrams: z.number().positive().optional(),
+      maxSilverKg: z.number().positive().optional(),
+      username: z.string().min(3),
+      password: z.string().min(4),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
+    try {
+      return reply.status(201).send(parity.createSubDealerAccount(parsed.data));
+    } catch (err) {
+      return reply.status(400).send({ error: (err as Error).message });
+    }
+  });
+
   app.addHook('onClose', async () => {
     feed.stop();
     db.close();

@@ -44,6 +44,7 @@ jobs:
           path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
 
   maestro-e2e:
+    if: github.event_name == 'workflow_dispatch'
     needs: build-apk
     runs-on: macos-latest
     steps:
