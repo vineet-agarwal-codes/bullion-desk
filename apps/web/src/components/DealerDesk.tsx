@@ -279,26 +279,30 @@ export function DealerDesk({
             <div className="text-xs text-slate-500 py-4">No confirmed positions today.</div>
           ) : (
             <div className="space-y-2 text-xs">
-              {positions.map((p) => (
-                <div
-                  key={`${p.metal}-${p.settlement}`}
-                  className="flex items-center justify-between rounded-lg bg-slate-950 p-3 border border-slate-800"
-                >
-                  <div>
-                    <span className="font-bold text-amber-400">{p.metal}</span>{' '}
-                    <span className="text-slate-400">({p.settlement})</span>
-                    <div className="text-slate-500 mt-0.5">
-                      Buy: {p.buyGrams}g | Sell: {p.sellGrams}g
+              {positions.map((p) => {
+                const fmtWeight = (grams: number) =>
+                  p.metal === 'SILVER' ? `${(grams / 1000).toFixed(3)} kg` : `${grams}g`;
+                return (
+                  <div
+                    key={`${p.metal}-${p.settlement}`}
+                    className="flex items-center justify-between rounded-lg bg-slate-950 p-3 border border-slate-800"
+                  >
+                    <div>
+                      <span className="font-bold text-amber-400">{p.metal}</span>{' '}
+                      <span className="text-slate-400">({p.settlement})</span>
+                      <div className="text-slate-500 mt-0.5">
+                        Buy: {fmtWeight(p.buyGrams)} | Sell: {fmtWeight(p.sellGrams)}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono">
+                      <div className="font-bold text-slate-100">Net: {fmtWeight(p.netGrams)}</div>
+                      <div className="text-slate-400">
+                        ₹{p.totalTurnoverInr.toLocaleString('en-IN')}
+                      </div>
                     </div>
                   </div>
-                  <div className="text-right font-mono">
-                    <div className="font-bold text-slate-100">Net: {p.netGrams}g</div>
-                    <div className="text-slate-400">
-                      ₹{p.totalTurnoverInr.toLocaleString('en-IN')}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
