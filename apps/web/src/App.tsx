@@ -174,32 +174,18 @@ export function App() {
             {user && (
               <nav className="hidden md:flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1">
                 {user.role === 'ADMIN' && (
-                  <>
-                    <button
-                      data-testid="nav-dealer-desk"
-                      onClick={() => setView('DEALER')}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                        view === 'DEALER'
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <LayoutDashboard className="h-3.5 w-3.5" />
-                      Dealer Admin Desk
-                    </button>
-                    <button
-                      data-testid="nav-risk-suite"
-                      onClick={() => setView('RISK')}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                        view === 'RISK'
-                          ? 'bg-sky-500 text-slate-950'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      Hedge & Risk Suite
-                    </button>
-                  </>
+                  <button
+                    data-testid="nav-dealer-desk"
+                    onClick={() => setView('DEALER')}
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      view === 'DEALER'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <LayoutDashboard className="h-3.5 w-3.5" />
+                    Dealer Admin Desk
+                  </button>
                 )}
 
                 <button
@@ -311,26 +297,15 @@ export function App() {
                 <span>Tools & KYC</span>
               </button>
               {user.role === 'ADMIN' && (
-                <>
-                  <button
-                    onClick={() => setView('DEALER')}
-                    className={`md:hidden flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
-                      view === 'DEALER' ? 'text-amber-400' : 'text-slate-400'
-                    }`}
-                  >
-                    <LayoutDashboard className="h-4 w-4" />
-                    <span>Desk</span>
-                  </button>
-                  <button
-                    onClick={() => setView('RISK')}
-                    className={`md:hidden flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
-                      view === 'RISK' ? 'text-sky-400' : 'text-slate-400'
-                    }`}
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>Risk</span>
-                  </button>
-                </>
+                <button
+                  onClick={() => setView('DEALER')}
+                  className={`md:hidden flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+                    view === 'DEALER' ? 'text-amber-400' : 'text-slate-400'
+                  }`}
+                >
+                  <LayoutDashboard className="h-4 w-4" />
+                  <span>Desk</span>
+                </button>
               )}
             </>
           ) : (
