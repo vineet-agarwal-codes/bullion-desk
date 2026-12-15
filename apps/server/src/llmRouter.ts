@@ -8,7 +8,7 @@ import type { AiSessionContext } from './aiCommandService.js';
 const execFileAsync = promisify(execFile);
 
 const AGY_BIN = process.env.AGY_BIN ?? '/home/ubuntu/.local/bin/agy';
-const AGY_MODEL = process.env.AGY_LLM_MODEL ?? 'Gemini 3.8 Flash (Low)';
+const AGY_MODEL = process.env.AGY_LLM_MODEL ?? 'gemini-4-hydrogen-low';
 
 export interface LlmIntentOutput {
   intent:
