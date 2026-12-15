@@ -40,3 +40,27 @@ jobs:
         with:
           name: shubh-jewellers-bulliondesk-apk
           path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+
+  maestro-e2e:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: shubh-jewellers-bulliondesk-apk
+          path: apk-out
+
+      - name: Run Maestro UI Tests on Android Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            curl -Ls "https://get.maestro.mobile.dev" | bash
+            export PATH="$PATH:$HOME/.maestro/bin"
+            adb install -r apk-out/app-debug.apk
+            maestro test .maestro/subdealer-smoke.yaml

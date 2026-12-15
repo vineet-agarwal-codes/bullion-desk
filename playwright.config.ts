@@ -14,13 +14,13 @@ export default defineConfig({
     {
       command: 'PORT=3001 DB_PATH=/tmp/bullion-e2e.db ENABLE_LIVE_FEED=false ENABLE_AGY_LLM=false npm --workspace=@bullion-desk/server run dev',
       port: 3001,
-      reuseExistingServer: false,
+      reuseExistingServer: !process.env.CI,
       timeout: 30_000,
     },
     {
       command: 'VITE_API_URL=http://localhost:3001 npm --workspace=@bullion-desk/web run dev -- --port 5173',
       port: 5173,
-      reuseExistingServer: false,
+      reuseExistingServer: !process.env.CI,
       timeout: 30_000,
     },
   ],

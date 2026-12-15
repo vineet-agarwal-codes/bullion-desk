@@ -1,0 +1,20 @@
+appId: com.shubhjewellers.bulliondesk
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Shubh Jewellers"
+    timeout: 15000
+- tapOn: "Mehra Sons Bullion"
+- extendedWaitUntil:
+    visible: "Khata Cash"
+    timeout: 15000
+- assertVisible: "Fine Gold"
+- assertVisible: "Fine Silver"
+- tapOn: "Tools & KYC"
+- assertVisible: "Price Rate Alerts"
+- tapOn: "TDS/TCS Calculator"
+- assertVisible: "Net Payable (RTGS Invoice):"
+- tapOn: "Bank & Delivery"
+- assertVisible: "RTGS Bank Details"
+- tapOn: "Rates"
+- assertVisible: "Gold 999 RTGS (10g)"
