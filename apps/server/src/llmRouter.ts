@@ -20,6 +20,7 @@ export interface LlmIntentOutput {
     | 'PLACE_ORDER'
     | 'QUERY_RATE'
     | 'QUERY_POSITION'
+    | 'GENERAL_QA'
     | 'CLARIFY'
     | 'UNKNOWN';
   confidence: number;
@@ -33,6 +34,7 @@ export interface LlmIntentOutput {
   qtyUnits?: number;
   limitRate?: number;
   explanation: string;
+  answer?: string;
   clarificationQuestion?: string;
   usedContext: boolean;
 }
@@ -51,6 +53,7 @@ const INTENT_JSON_SCHEMA = JSON.stringify({
         'PLACE_ORDER',
         'QUERY_RATE',
         'QUERY_POSITION',
+        'GENERAL_QA',
         'CLARIFY',
         'UNKNOWN',
       ],
@@ -66,6 +69,7 @@ const INTENT_JSON_SCHEMA = JSON.stringify({
     qtyUnits: { type: 'number' },
     limitRate: { type: 'number' },
     explanation: { type: 'string' },
+    answer: { type: 'string' },
     clarificationQuestion: { type: 'string' },
     usedContext: { type: 'boolean' },
   },
@@ -84,23 +88,45 @@ export async function parseIntentWithAgy(
 
   const scripSummary = scrips
     .filter((s) => s.isActive)
-    .map((s) => `${s.id} (${s.name}, ${s.metal}, ${s.settlement}, purity=${s.purity}, unit=${s.unit})`)
+    .map((s) =>
+      role === 'DEALER'
+        ? `${s.id} (${s.name}, ${s.metal}, ${s.settlement}, purity=${s.purity}, unit=${s.unit}, offset=${s.manualOffset}, spread=${s.bidSpread}, discount=${s.purityDiscount}, gst=${s.gstPercent}%)`
+        : `${s.id} (${s.name}, ${s.metal}, ${s.settlement}, purity=${s.purity}, unit=${s.unit}, gst=${s.gstPercent}%)`
+    )
     .join('\n');
 
+  const roleCapabilities =
+    role === 'DEALER'
+      ? [
+          'Caller Identity: ADMIN / OWNER (Full Read + Write access).',
+          'Available Tools: get_live_rates, get_net_positions, get_client_orders, adjust_scrip_offset, set_bid_spread, freeze_market, unfreeze_market.',
+          'System Pricing Architecture (for Admin Q&A):',
+          '- Live MCX feed polls Groww MCX spot every 15s (falling back to Yahoo COMEX + 6% import parity if Groww is unavailable for >5m).',
+          '- sellRate = round(mcxBase * unitScale * finenessFactor - purityDiscount * unitScale + manualOffset * unitScale), where finenessFactor=1.001 for 24K (purity 1000), and unitScale=30 for 30kg Silver Peti.',
+          '- buyRate = sellRate - bidSpread * unitScale.',
+          '- RTGS orders add 3% GST; Cash / Badla orders have 0% GST.',
+        ].join('\n')
+      : [
+          'Caller Identity: SUB_DEALER / CLIENT (Strictly Read-Only + Own Order Booking).',
+          'Available Tools: get_live_rates, get_client_ledger, place_order.',
+          'RESTRICTIONS: NEVER reveal internal dealer manualOffset, bidSpread, client tiers, or house net exposure. Only explain customer-facing facts (MCX live reference, RTGS +3% GST vs Cash 0% GST, purity levels, unit sizes).',
+        ].join('\n');
+
   const prompt = [
-    'You are the BullionDesk AI Intent & MCP Tool Router for an Indian wholesale bullion house (Shubh Jewellers).',
-    'Convert the user message (Hinglish, Hindi, or English) into a structured JSON intent.',
-    `User Role: ${role}`,
+    'You are the BullionDesk AI Agent for Shubh Jewellers (Indian wholesale bullion house).',
+    'Convert the user message (Hinglish, Hindi, or English) into a structured JSON intent, OR answer general/explanatory questions using intent="GENERAL_QA" and populating "answer".',
+    roleCapabilities,
     `Session Context: ${JSON.stringify(context)}`,
     'Available Scrips:',
     scripSummary,
     'Domain Rules:',
     '- "peti" = silver-999-peti-cash (30kg Silver Bar). "chorsa" = 1kg Silver.',
     '- "pakki kar do" / "pakka kar do" means confirm/lock the deal (NOT RTGS), whereas "pakka bill" / "rtgs" / "gst" means RTGS.',
-    '- "bhau" / "bhav" / "bhaav" / "rate" / "kya chal raha" / "chalra" = QUERY_RATE (never PLACE_ORDER!).',
+    '- "bhau" / "bhav" / "bhaav" / "rate kya hai" / "kya chal raha" = QUERY_RATE (never PLACE_ORDER!).',
+    '- Explanatory/how/why/formula/architecture questions (e.g. "how are gold rates decided?", "why is RTGS 3% more?", "explain peti pricing") = GENERAL_QA with a clear, concise "answer" grounded in the role context above.',
     '- "dedh" = 1.5, "dhai" = 2.5, "sadhe teen" = 3.5, "dus" = 10, "sau" = 100.',
     '- If user says "aur 50 kam kar do" without naming metal/settlement, use Session Context and set usedContext=true.',
-    '- If a message is conversational greeting or unclear, return intent="UNKNOWN" or "CLARIFY".',
+    '- If a message is unclear, return intent="CLARIFY" or "UNKNOWN".',
     `User Message: ${JSON.stringify(userText)}`,
   ].join('\n');
 

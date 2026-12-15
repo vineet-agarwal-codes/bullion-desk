@@ -27,6 +27,7 @@ export type AiIntentType =
   | 'PLACE_ORDER'
   | 'QUERY_RATE'
   | 'QUERY_POSITION'
+  | 'GENERAL_QA'
   | 'UNKNOWN';
 
 export interface AiParsedCommand {
@@ -42,6 +43,7 @@ export interface AiParsedCommand {
   qtyUnits?: number;
   limitRate?: number;
   explanation: string;
+  answer?: string;
   usedContext: boolean;
 }
 
@@ -133,12 +135,49 @@ export class AiCommandService {
 
     const isPeti = /\bpeti\b/.test(text);
 
-    // 4. Rate Query (supports rate, bhaav, bhav, bhau, kya chal raha/chalra, batao, etc.)
-    const hasRateWord = /\b(rate|rates|bhaav|bhav|bhau|price|prices|quote|quotes|market)\b/.test(text);
-    const hasRateQuestion = /\b(kya hai|kya chal|chalra|chal raha|batao|dikhao|kitna)\b/.test(text);
+    // 3b. General / Explanatory Q&A (role-scoped, excludes casual greetings like "kaise ho")
+    const isExplanatoryQa =
+      /\b(how|why|explain|formula|decided|calculated|difference|kaise|kyu)\b/.test(text) &&
+      /\b(rate|rates|price|prices|gst|mcx|gold|silver|peti|chorsa|spread|offset|margin|khata|ledger|decide|decided|formula|calculated|work|works|system)\b/.test(
+        text
+      ) &&
+      !/\bkaise ho\b/.test(text);
     const isAdjustOrOrderVerb = /\b(badha|kam|ghata|plus|minus|set|book|pakki|buy|khareed|khareedo|sell|bech|becho|laga|order)\b/.test(
       text
     );
+    if (isExplanatoryQa && !isAdjustOrOrderVerb) {
+      const state = this.market.getMarketState('GROUP_B');
+      const answer =
+        role === 'DEALER'
+          ? [
+              `Pricing Formula (Live MCX Gold: ₹${state.tick.goldMcx.toLocaleString('en-IN')}/10g | MCX Silver: ₹${state.tick.silverMcx.toLocaleString('en-IN')}/1kg):`,
+              `• Sell (Ask) = round(mcxBase × unitScale × finenessFactor − purityDiscount × unitScale + manualOffset × unitScale)`,
+              `• Buy (Bid) = Sell − (bidSpread × unitScale)`,
+              `• 24K (1000) uses finenessFactor 1.001; 30kg Silver Peti uses unitScale 30; RTGS adds +3% GST, Cash has 0% GST.`,
+              `• Live feed syncs MCX Spot from Groww every 15s (COMEX + 6% parity fallback).`,
+            ].join('\n')
+          : [
+              `How Shubh Jewellers Rates Work:`,
+              `• Rates track live MCX Gold (10g) & MCX Silver (1kg) market ticks.`,
+              `• Purity options: 24K (100%), 999.9 Fine, 999 Chorsa/Badla, and 995.`,
+              `• Settlement: RTGS (Pakka invoice) attracts +3% GST; Cash / Badla has 0% GST.`,
+            ].join('\n');
+      return {
+        intent: 'GENERAL_QA',
+        confidence: 0.92,
+        metal,
+        settlement,
+        purity,
+        targetScripIds: [],
+        explanation: 'Answer system/pricing question',
+        answer,
+        usedContext: false,
+      };
+    }
+
+    // 4. Rate Query (supports rate, bhaav, bhav, bhau, kya chal raha/chalra, batao, etc.)
+    const hasRateWord = /\b(rate|rates|bhaav|bhav|bhau|price|prices|quote|quotes|market)\b/.test(text);
+    const hasRateQuestion = /\b(kya hai|kya chal|chalra|chal raha|batao|dikhao|kitna)\b/.test(text);
     if ((hasRateWord || hasRateQuestion) && !isAdjustOrOrderVerb) {
       if (!metal && ctx.lastMetal) {
         metal = ctx.lastMetal;
@@ -353,6 +392,7 @@ export class AiCommandService {
             qtyUnits: llmOut.qtyUnits,
             limitRate: llmOut.limitRate,
             explanation: llmOut.explanation,
+            answer: llmOut.answer,
             usedContext: llmOut.usedContext,
           }
         : llmOut?.intent === 'CLARIFY'
@@ -591,6 +631,14 @@ export class AiCommandService {
                 )
                 .join('\n');
         return { parsed, executed: true, message: msg, context: nextCtx };
+      }
+      case 'GENERAL_QA': {
+        return {
+          parsed,
+          executed: true,
+          message: parsed.answer ?? parsed.explanation,
+          context: nextCtx,
+        };
       }
       default:
         return {

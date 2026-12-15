@@ -81,8 +81,12 @@ export function VoiceCommandBar({
         return;
       }
 
-      // Read-only queries execute immediately like an AI assistant (no confirmation step needed)
-      if (res.parsed.intent === 'QUERY_RATE' || res.parsed.intent === 'QUERY_POSITION') {
+      // Read-only queries & general Q&A execute immediately like an AI assistant (no confirmation step needed)
+      if (
+        res.parsed.intent === 'QUERY_RATE' ||
+        res.parsed.intent === 'QUERY_POSITION' ||
+        res.parsed.intent === 'GENERAL_QA'
+      ) {
         const execRes = await api.sendAiCommand({
           text: trimmed,
           sessionId,

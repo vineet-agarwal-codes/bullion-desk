@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ClientGroup, Order, ScripConfig, ScripQuote } from '@bullion-desk/shared';
-import { CheckCircle2, Download, Lock, RefreshCw, Share2, Unlock, UserPlus, XCircle } from 'lucide-react';
+import type { ClientGroup, MetalType, Order, ScripConfig, ScripQuote } from '@bullion-desk/shared';
+import { CheckCircle2, Coins, Download, Lock, RefreshCw, Share2, Unlock, UserPlus, XCircle } from 'lucide-react';
 import { api } from '../api';
 import { shareContent } from '../share';
 import { VoiceCommandBar } from './VoiceCommandBar';
@@ -33,6 +33,7 @@ export function DealerDesk({
   positions,
   onRefresh,
 }: Props) {
+  const [activeMetal, setActiveMetal] = useState<MetalType>('GOLD');
   const [reasonInput, setReasonInput] = useState(freezeReason ?? 'High Volatility');
   const [registrations, setRegistrations] = useState<
     Awaited<ReturnType<typeof api.getRegistrations>>
@@ -153,10 +154,53 @@ export function DealerDesk({
         </div>
       </div>
 
-      {/* Scrip Master Formula Engine */}
+      {/* Gold / Silver Panel Switcher for Admin Scrip Controls */}
+      <div className="grid grid-cols-2 gap-3">
+        {(['GOLD', 'SILVER'] as const).map((m) => {
+          const sampleQuote = quotes.find((qt) => qt.metal === m);
+          const isSelected = activeMetal === m;
+          return (
+            <button
+              key={m}
+              type="button"
+              data-testid={`admin-select-${m.toLowerCase()}`}
+              onClick={() => setActiveMetal(m)}
+              className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition ${
+                isSelected
+                  ? m === 'GOLD'
+                    ? 'border-amber-500 bg-amber-500/15 shadow-lg shadow-amber-500/10'
+                    : 'border-slate-300 bg-slate-800/90 shadow-lg'
+                  : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+              }`}
+            >
+              <div>
+                <div
+                  className={`text-xs sm:text-sm font-bold ${
+                    m === 'GOLD' ? 'text-amber-400' : 'text-slate-200'
+                  }`}
+                >
+                  {m === 'GOLD' ? 'GOLD PANEL (10g)' : 'SILVER PANEL (1kg)'}
+                </div>
+                <div className="font-mono text-xs sm:text-sm text-slate-300 mt-0.5">
+                  MCX {sampleQuote ? `₹${sampleQuote.mcxBase.toLocaleString('en-IN')}` : '—'} •{' '}
+                  {scrips.filter((s) => s.metal === m).length} scrips
+                </div>
+              </div>
+              <Coins className={`h-5 w-5 ${m === 'GOLD' ? 'text-amber-400' : 'text-slate-300'}`} />
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Scrip Master Formula Engine (Filtered by Active Metal) */}
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60">
-        <div className="border-b border-slate-800 px-4 py-3 text-sm font-semibold text-slate-200">
-          Scrip Master & Live Spread Controls
+        <div className="border-b border-slate-800 px-4 py-3 text-sm font-semibold text-slate-200 flex items-center justify-between">
+          <span>
+            {activeMetal === 'GOLD' ? 'Gold' : 'Silver'} Scrip Master & Live Spread Controls
+          </span>
+          <span className="text-xs text-slate-400">
+            {scrips.filter((s) => s.metal === activeMetal).length} scrips
+          </span>
         </div>
         <table className="w-full text-left border-collapse text-sm">
           <thead>
@@ -171,7 +215,9 @@ export function DealerDesk({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
-            {scrips.map((s) => {
+            {scrips
+              .filter((s) => s.metal === activeMetal)
+              .map((s) => {
               const q = quotes.find((qt) => qt.scripId === s.id);
               return (
                 <tr key={s.id} className="hover:bg-slate-800/30">
