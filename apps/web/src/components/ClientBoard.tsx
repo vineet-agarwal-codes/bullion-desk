@@ -23,10 +23,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import { api } from '../api';
-import { VoiceCommandBar } from './VoiceCommandBar';
+import { shareContent } from '../share';
 
 interface Props {
-  user: AuthUser;
+  user: AuthUser | null;
   quotes: ScripQuote[];
   isFrozen: boolean;
   clients: ClientProfile[];
@@ -34,6 +34,7 @@ interface Props {
   onSelectClient: (id: string) => void;
   orders: Order[];
   onOrderChanged: () => void;
+  onRequestLogin?: () => void;
 }
 
 export function ClientBoard({
@@ -45,6 +46,7 @@ export function ClientBoard({
   onSelectClient,
   orders,
   onOrderChanged,
+  onRequestLogin,
 }: Props) {
   const [settlementFilter, setSettlementFilter] = useState<'ALL' | SettlementType>('ALL');
   const [ticket, setTicket] = useState<{
@@ -88,20 +90,14 @@ export function ClientBoard({
         `• ${q.name}: Buy ₹${q.buyRate.toLocaleString('en-IN')} | Sell ₹${q.sellRate.toLocaleString('en-IN')}`
     );
     const text = `📈 *Shubh Jewellers Live Rates*\n${lines.join('\n')}\n\n_RTGS +3% GST | Cash 0% GST_`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'Shubh Jewellers Live Rates', text });
-        return;
-      } catch {
-        // fallback to clipboard
-      }
+    const res = await shareContent('Shubh Jewellers Live Rates', text);
+    if (res === 'COPIED') {
+      setToast({
+        title: 'Rates Copied',
+        detail: 'Formatted Gold & Silver rates copied for sharing.',
+        kind: 'INFO',
+      });
     }
-    await navigator.clipboard?.writeText(text);
-    setToast({
-      title: 'Rates Copied',
-      detail: 'Formatted Gold & Silver rates copied for WhatsApp sharing.',
-      kind: 'INFO',
-    });
   };
 
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? clients[0];
@@ -131,8 +127,14 @@ export function ClientBoard({
   const filteredQuotes = quotes.filter(
     (q) => q.isActive && (settlementFilter === 'ALL' || q.settlement === settlementFilter)
   );
+  const goldQuotes = filteredQuotes.filter((q) => q.metal === 'GOLD');
+  const silverQuotes = filteredQuotes.filter((q) => q.metal === 'SILVER');
 
   const openTicket = (quote: ScripQuote, side: OrderSide) => {
+    if (!user) {
+      onRequestLogin?.();
+      return;
+    }
     if (isFrozen) return;
     setTicket({ quote, side });
     setOrderType('MARKET');
@@ -228,19 +230,8 @@ export function ClientBoard({
   };
 
   return (
-    <div className="space-y-6">
-      <VoiceCommandBar
-        role="CLIENT"
-        sessionId={`client-voice-${selectedClient?.id ?? 'default'}`}
-        clientId={selectedClient?.id}
-        samples={[
-          '2 peti chandi pakki kar do',
-          '10g gold 999 rtgs book karo',
-        ]}
-        onExecuted={() => onOrderChanged()}
-        onOpenOrderTicket={openDraftTicket}
-      />
-      {/* Dual Ledger (Khata) Summary Strip on Top */}
+    <div className="space-y-4 sm:space-y-6">
+      {/* Dual Ledger (Khata) Summary Strip on Top (Logged-in users only) */}
       {selectedClient && (
         <div
           data-testid="khata-top-panel"
@@ -297,7 +288,7 @@ export function ClientBoard({
           <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-slate-400">
             Account:
           </span>
-          {user.role === 'ADMIN' ? (
+          {user?.role === 'ADMIN' ? (
             <select
               data-testid="client-selector"
               value={selectedClient?.id ?? ''}
@@ -310,12 +301,19 @@ export function ClientBoard({
                 </option>
               ))}
             </select>
-          ) : (
+          ) : user ? (
             <span
               data-testid="logged-in-firm"
               className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs sm:text-sm font-semibold text-emerald-300"
             >
               {user.displayName}
+            </span>
+          ) : (
+            <span
+              data-testid="public-rate-badge"
+              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300"
+            >
+              Public Live Rates
             </span>
           )}
         </div>
@@ -460,150 +458,207 @@ export function ClientBoard({
         </div>
       )}
 
-      {/* Mobile Rate Board Cards (Zero horizontal scroll, thumb-friendly Buy/Sell) */}
-      <div className="md:hidden space-y-2.5">
-        {filteredQuotes.map((q) => (
-          <div
-            key={q.scripId}
-            data-testid={`rate-card-${q.scripId}`}
-            className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-3"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Coins
-                  className={`h-4 w-4 shrink-0 ${q.metal === 'GOLD' ? 'text-amber-400' : 'text-slate-300'}`}
-                />
-                <div className="min-w-0">
-                  <div className="font-semibold text-sm text-slate-100 leading-tight">{q.name}</div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    Purity {q.purity} • {q.unit} • MCX ₹{q.mcxBase.toLocaleString('en-IN')}
-                  </div>
-                  {q.highRate !== undefined && q.lowRate !== undefined && (
-                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                      H: ₹{q.highRate.toLocaleString('en-IN')} | L: ₹{q.lowRate.toLocaleString('en-IN')}
+      {/* Mobile Rate Board Cards — Separate Gold & Silver Sections */}
+      <div className="md:hidden space-y-5">
+        {(
+          [
+            ['GOLD', 'Gold Rates (10g / Coins)', goldQuotes, 'text-amber-400 border-amber-500/30'],
+            ['SILVER', 'Silver Rates (1kg / 30kg Peti / Coins)', silverQuotes, 'text-slate-200 border-slate-700'],
+          ] as const
+        ).map(([metalKey, sectionTitle, sectionQuotes, accent]) =>
+          sectionQuotes.length > 0 ? (
+            <div key={metalKey} className="space-y-2.5">
+              <div className={`flex items-center justify-between border-b pb-1.5 ${accent}`}>
+                <span className="text-xs font-bold uppercase tracking-wider">{sectionTitle}</span>
+                <span className="text-[10px] text-slate-400">{sectionQuotes.length} scrips</span>
+              </div>
+              {sectionQuotes.map((q) => {
+                const flash = tickFlash[q.scripId];
+                const flashCls =
+                  flash === 'UP'
+                    ? 'ring-1 ring-emerald-400/60 bg-emerald-500/15'
+                    : flash === 'DOWN'
+                      ? 'ring-1 ring-rose-400/60 bg-rose-500/15'
+                      : '';
+                return (
+                  <div
+                    key={q.scripId}
+                    data-testid={`rate-card-${q.scripId}`}
+                    className={`rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-3 transition-colors duration-300 ${flashCls}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Coins
+                          className={`h-4 w-4 shrink-0 ${q.metal === 'GOLD' ? 'text-amber-400' : 'text-slate-300'}`}
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-slate-100 leading-tight">{q.name}</div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            Purity {q.purity} • {q.unit} • MCX ₹{q.mcxBase.toLocaleString('en-IN')}
+                          </div>
+                          {q.highRate !== undefined && q.lowRate !== undefined && (
+                            <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                              H: ₹{q.highRate.toLocaleString('en-IN')} | L: ₹{q.lowRate.toLocaleString('en-IN')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex rounded px-2 py-0.5 text-[10px] font-semibold ${
+                          q.settlement === 'RTGS'
+                            ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                            : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                        }`}
+                      >
+                        {q.settlement} {q.gstPercent > 0 ? `+${q.gstPercent}%` : '0%'}
+                      </span>
                     </div>
-                  )}
-                </div>
-              </div>
-              <span
-                className={`shrink-0 inline-flex rounded px-2 py-0.5 text-[10px] font-semibold ${
-                  q.settlement === 'RTGS'
-                    ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
-                    : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                }`}
-              >
-                {q.settlement} {q.gstPercent > 0 ? `+${q.gstPercent}%` : '0%'}
-              </span>
-            </div>
 
-            {isFrozen ? (
-              <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 py-2 text-center font-mono text-xs font-semibold text-rose-400">
-                MARKET FROZEN — CALL FOR RATE
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => openTicket(q, 'SELL')}
-                  className="flex flex-col items-center justify-center rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 active:scale-[0.98] transition"
-                >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-400">
-                    Sell (Bid)
-                  </span>
-                  <span className="font-mono text-sm font-bold text-rose-200">
-                    ₹{q.buyRate.toLocaleString('en-IN')}
-                  </span>
-                </button>
-                <button
-                  onClick={() => openTicket(q, 'BUY')}
-                  className="flex flex-col items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 active:scale-[0.98] transition"
-                >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-                    Buy (Ask)
-                  </span>
-                  <span className="font-mono text-sm font-bold text-emerald-200">
-                    ₹{q.sellRate.toLocaleString('en-IN')}
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
+                    {isFrozen ? (
+                      <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 py-2 text-center font-mono text-xs font-semibold text-rose-400">
+                        MARKET FROZEN — CALL FOR RATE
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => openTicket(q, 'SELL')}
+                          className="flex flex-col items-center justify-center rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 active:scale-[0.98] transition"
+                        >
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-400">
+                            Sell (Bid)
+                          </span>
+                          <span className="font-mono text-sm font-bold text-rose-200">
+                            ₹{q.buyRate.toLocaleString('en-IN')}
+                          </span>
+                        </button>
+                        <button
+                          onClick={() => openTicket(q, 'BUY')}
+                          className="flex flex-col items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 active:scale-[0.98] transition"
+                        >
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                            Buy (Ask)
+                          </span>
+                          <span className="font-mono text-sm font-bold text-emerald-200">
+                            ₹{q.sellRate.toLocaleString('en-IN')}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null
+        )}
       </div>
 
-      {/* Desktop Live Rate Board */}
-      <div className="hidden md:block overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60 shadow-xl">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-slate-800 bg-slate-900 text-xs uppercase tracking-wider text-slate-400">
-              <th className="px-4 py-3">Product / Scrip</th>
-              <th className="px-4 py-3">Settlement</th>
-              <th className="px-4 py-3 text-right">MCX Base</th>
-              <th className="px-4 py-3 text-right text-rose-400">We Buy (Bid)</th>
-              <th className="px-4 py-3 text-right text-emerald-400">We Sell (Ask)</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/70">
-            {filteredQuotes.map((q) => (
-              <tr key={q.scripId} data-testid={`rate-row-${q.scripId}`} className="hover:bg-slate-800/40">
-                <td className="px-4 py-3.5">
-                  <div className="flex items-center gap-2.5">
-                    <Coins
-                      className={`h-4 w-4 ${q.metal === 'GOLD' ? 'text-amber-400' : 'text-slate-300'}`}
-                    />
-                    <div>
-                      <div className="font-semibold text-slate-100">{q.name}</div>
-                      <div className="text-xs text-slate-400">
-                        Purity {q.purity} • Unit {q.unit}
-                      </div>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-4 py-3.5">
-                  <span
-                    className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${
-                      q.settlement === 'RTGS'
-                        ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
-                        : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                    }`}
-                  >
-                    {q.settlement} {q.gstPercent > 0 ? `(+${q.gstPercent}% GST)` : '(0% GST)'}
-                  </span>
-                </td>
-                <td className="px-4 py-3.5 text-right font-mono text-sm text-slate-400">
-                  ₹{q.mcxBase.toLocaleString('en-IN')}
-                </td>
-                <td className="px-4 py-3.5 text-right">
-                  {isFrozen ? (
-                    <span className="font-mono text-xs font-semibold text-rose-400">CALL FOR RATE</span>
-                  ) : (
-                    <button
-                      data-testid={`sell-btn-${q.scripId}`}
-                      onClick={() => openTicket(q, 'SELL')}
-                      className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 font-mono text-sm font-bold text-rose-300 hover:bg-rose-500/25 transition"
-                      title="Sell to Bullion House at Bid"
-                    >
-                      ₹{q.buyRate.toLocaleString('en-IN')}
-                    </button>
-                  )}
-                </td>
-                <td className="px-4 py-3.5 text-right">
-                  {isFrozen ? (
-                    <span className="font-mono text-xs font-semibold text-rose-400">CALL FOR RATE</span>
-                  ) : (
-                    <button
-                      data-testid={`buy-btn-${q.scripId}`}
-                      onClick={() => openTicket(q, 'BUY')}
-                      className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-bold text-emerald-300 hover:bg-emerald-500/25 transition"
-                      title="Buy from Bullion House at Ask"
-                    >
-                      ₹{q.sellRate.toLocaleString('en-IN')}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {/* Desktop Live Rate Board — Separate Gold & Silver Sections */}
+      <div className="hidden md:block space-y-5">
+        {(
+          [
+            ['GOLD', 'Gold Rates (10g / Coins)', goldQuotes, 'text-amber-400'],
+            ['SILVER', 'Silver Rates (1kg / 30kg Peti / Coins)', silverQuotes, 'text-slate-200'],
+          ] as const
+        ).map(([metalKey, sectionTitle, sectionQuotes, titleColor]) =>
+          sectionQuotes.length > 0 ? (
+            <div key={metalKey} className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60 shadow-xl">
+              <div className="border-b border-slate-800 bg-slate-900/90 px-4 py-2.5 flex items-center justify-between">
+                <span className={`text-xs font-bold uppercase tracking-wider ${titleColor}`}>
+                  {sectionTitle}
+                </span>
+                <span className="text-[11px] text-slate-400">{sectionQuotes.length} active scrips</span>
+              </div>
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800 bg-slate-900 text-xs uppercase tracking-wider text-slate-400">
+                    <th className="px-4 py-3">Product / Scrip</th>
+                    <th className="px-4 py-3">Settlement</th>
+                    <th className="px-4 py-3 text-right">MCX Base</th>
+                    <th className="px-4 py-3 text-right text-rose-400">We Buy (Bid)</th>
+                    <th className="px-4 py-3 text-right text-emerald-400">We Sell (Ask)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {sectionQuotes.map((q) => {
+                    const flash = tickFlash[q.scripId];
+                    const rowFlash =
+                      flash === 'UP'
+                        ? 'bg-emerald-500/10'
+                        : flash === 'DOWN'
+                          ? 'bg-rose-500/10'
+                          : '';
+                    return (
+                      <tr
+                        key={q.scripId}
+                        data-testid={`rate-row-${q.scripId}`}
+                        className={`hover:bg-slate-800/40 transition-colors duration-300 ${rowFlash}`}
+                      >
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2.5">
+                            <Coins
+                              className={`h-4 w-4 ${q.metal === 'GOLD' ? 'text-amber-400' : 'text-slate-300'}`}
+                            />
+                            <div>
+                              <div className="font-semibold text-slate-100">{q.name}</div>
+                              <div className="text-xs text-slate-400">
+                                Purity {q.purity} • Unit {q.unit}
+                                {q.highRate !== undefined && q.lowRate !== undefined
+                                  ? ` • H: ₹${q.highRate.toLocaleString('en-IN')} | L: ₹${q.lowRate.toLocaleString('en-IN')}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${
+                              q.settlement === 'RTGS'
+                                ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                                : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                            }`}
+                          >
+                            {q.settlement} {q.gstPercent > 0 ? `(+${q.gstPercent}% GST)` : '(0% GST)'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono text-sm text-slate-400">
+                          ₹{q.mcxBase.toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          {isFrozen ? (
+                            <span className="font-mono text-xs font-semibold text-rose-400">CALL FOR RATE</span>
+                          ) : (
+                            <button
+                              data-testid={`sell-btn-${q.scripId}`}
+                              onClick={() => openTicket(q, 'SELL')}
+                              className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 font-mono text-sm font-bold text-rose-300 hover:bg-rose-500/25 transition"
+                              title="Sell to Bullion House at Bid"
+                            >
+                              ₹{q.buyRate.toLocaleString('en-IN')}
+                            </button>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          {isFrozen ? (
+                            <span className="font-mono text-xs font-semibold text-rose-400">CALL FOR RATE</span>
+                          ) : (
+                            <button
+                              data-testid={`buy-btn-${q.scripId}`}
+                              onClick={() => openTicket(q, 'BUY')}
+                              className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-bold text-emerald-300 hover:bg-emerald-500/25 transition"
+                              title="Buy from Bullion House at Ask"
+                            >
+                              ₹{q.sellRate.toLocaleString('en-IN')}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null
+        )}
       </div>
 
       {/* Order Ticket Modal */}

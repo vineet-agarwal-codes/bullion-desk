@@ -25,6 +25,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { api } from '../api';
+import { shareContent } from '../share';
 
 interface Props {
   user: AuthUser;
@@ -142,16 +143,10 @@ export function ArihantToolsHub({ user, tick, quotes, selectedClientId }: Props)
   };
 
   const shareText = async (title: string, text: string) => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ title, text });
-        return;
-      } catch {
-        // fallback to clipboard
-      }
+    const res = await shareContent(title, text);
+    if (res === 'COPIED') {
+      showNotice('Copied to clipboard for sharing!');
     }
-    await navigator.clipboard?.writeText(text);
-    showNotice('Copied to clipboard for WhatsApp sharing!');
   };
 
   const handleCreateAlert = async (e: React.FormEvent) => {

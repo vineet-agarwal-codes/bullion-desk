@@ -4,6 +4,9 @@ appId: com.shubhjewellers.bulliondesk
 - extendedWaitUntil:
     visible: "Shubh Jewellers"
     timeout: 15000
+- assertVisible: "Gold Rates"
+- assertVisible: "Silver Rates"
+- tapOn: "Login"
 - tapOn: "Mehra Sons Bullion"
 - extendedWaitUntil:
     visible: "Khata Cash"

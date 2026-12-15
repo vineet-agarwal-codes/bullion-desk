@@ -5,6 +5,7 @@ import { api, setAuthToken } from '../api';
 
 interface Props {
   onLogin: (user: AuthUser) => void;
+  onClose?: () => void;
 }
 
 const DEMO_ACCOUNTS = [
@@ -14,7 +15,7 @@ const DEMO_ACCOUNTS = [
   { label: 'Sharma Chains', user: 'sharma', pass: 'sharma123', role: 'SUB_DEALER' },
 ];
 
-export function LoginView({ onLogin }: Props) {
+export function LoginView({ onLogin, onClose }: Props) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -37,16 +38,27 @@ export function LoginView({ onLogin }: Props) {
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-2xl space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500 text-slate-950">
-            <Crown className="h-6 w-6" />
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500 text-slate-950">
+              <Crown className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-100">Shubh Jewellers</h1>
+              <p className="text-xs text-slate-400">
+                Wholesale Bullion Trading Desk
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-100">Shubh Jewellers</h1>
-            <p className="text-xs text-slate-400">
-              RBAC-Secured Wholesale Bullion Trading OS
-            </p>
-          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+            >
+              ✕ Rates
+            </button>
+          )}
         </div>
 
         {error && (

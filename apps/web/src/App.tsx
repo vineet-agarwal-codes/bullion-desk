@@ -7,7 +7,7 @@ import type {
   ScripConfig,
   WsServerMessage,
 } from '@bullion-desk/shared';
-import { Crown, LayoutDashboard, LogOut, MessageCircle, ShieldCheck, Store, Wrench } from 'lucide-react';
+import { Crown, LayoutDashboard, LogIn, LogOut, ShieldCheck, Store, Wrench } from 'lucide-react';
 import { api, getAuthToken, setAuthToken, WS_BASE } from './api';
 import { ArihantToolsHub } from './components/ArihantToolsHub';
 import { ClientBoard } from './components/ClientBoard';
@@ -15,12 +15,12 @@ import { DealerDesk } from './components/DealerDesk';
 import { LoginView } from './components/LoginView';
 import { RiskHedgeSuite } from './components/RiskHedgeSuite';
 import { TickerStrip } from './components/TickerStrip';
-import { WhatsAppSimulator } from './components/WhatsAppSimulator';
 
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [view, setView] = useState<'CLIENT' | 'TOOLS' | 'DEALER' | 'WHATSAPP' | 'RISK'>('CLIENT');
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [view, setView] = useState<'CLIENT' | 'TOOLS' | 'DEALER' | 'RISK'>('CLIENT');
   const [market, setMarket] = useState<MarketState | null>(null);
   const [scrips, setScrips] = useState<ScripConfig[]>([]);
   const [clients, setClients] = useState<ClientProfile[]>([]);
@@ -48,13 +48,18 @@ export function App() {
   }, []);
 
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? clients[0];
-  const activeGroup =
-    user?.role === 'ADMIN'
+  const activeGroup = !user
+    ? 'PUBLIC'
+    : user.role === 'ADMIN'
       ? (selectedClient?.clientGroup ?? 'GROUP_B')
-      : (user?.clientGroup ?? 'GROUP_B');
+      : (user.clientGroup ?? 'GROUP_B');
 
   const loadAll = useCallback(async () => {
-    if (!user) return;
+    if (!user) {
+      const m = await api.getMarket('PUBLIC');
+      setMarket(m);
+      return;
+    }
     const isAdmin = user.role === 'ADMIN';
     const [m, s, c, o, p] = await Promise.all([
       api.getMarket(activeGroup),
@@ -74,11 +79,13 @@ export function App() {
   }, [user, activeGroup, selectedClientId]);
 
   useEffect(() => {
-    if (user) loadAll();
-  }, [user, loadAll]);
+    if (authChecked) {
+      loadAll().catch(() => {});
+    }
+  }, [authChecked, loadAll]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!authChecked) return;
     const token = getAuthToken();
     const ws = new WebSocket(
       `${WS_BASE}/ws?group=${activeGroup}${token ? `&token=${encodeURIComponent(token)}` : ''}`
@@ -95,11 +102,21 @@ export function App() {
         // ignore malformed frames
       }
     };
-    return () => ws.close();
-  }, [user, activeGroup, loadAll]);
+    // Polling fallback so live Gold/Silver rates still tick if WebSocket is unavailable
+    const poll = setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        api.getMarket(activeGroup).then(setMarket).catch(() => {});
+      }
+    }, 2500);
+    return () => {
+      clearInterval(poll);
+      ws.close();
+    };
+  }, [authChecked, activeGroup, loadAll]);
 
   const handleLogin = (loggedInUser: AuthUser) => {
     setUser(loggedInUser);
+    setShowLoginModal(false);
     setSelectedClientId(loggedInUser.clientId ?? '');
     setView(loggedInUser.role === 'ADMIN' ? 'DEALER' : 'CLIENT');
   };
@@ -107,6 +124,7 @@ export function App() {
   const handleLogout = () => {
     setAuthToken(null);
     setUser(null);
+    setView('CLIENT');
     setClients([]);
     setOrders([]);
     setPositions([]);
@@ -115,13 +133,13 @@ export function App() {
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">
-        Loading BullionDesk...
+        Loading Shubh Jewellers...
       </div>
     );
   }
 
-  if (!user) {
-    return <LoginView onLogin={handleLogin} />;
+  if (showLoginModal && !user) {
+    return <LoginView onLogin={handleLogin} onClose={() => setShowLoginModal(false)} />;
   }
 
   return (
@@ -138,8 +156,14 @@ export function App() {
                 Shubh Jewellers <span className="text-xs font-normal text-amber-400">v0.5</span>
               </h1>
               <p className="text-[11px] text-slate-400">
-                {user.displayName} •{' '}
-                <span className="text-amber-400 font-semibold">{user.role}</span>
+                {user ? (
+                  <>
+                    {user.displayName} •{' '}
+                    <span className="text-amber-400 font-semibold">{user.role}</span>
+                  </>
+                ) : (
+                  'Live Wholesale Gold & Silver Rates'
+                )}
               </p>
             </div>
           </div>
@@ -159,7 +183,7 @@ export function App() {
                 Rate Board
               </button>
 
-              {user.role === 'ADMIN' && (
+              {user?.role === 'ADMIN' && (
                 <>
                   <button
                     data-testid="nav-dealer-desk"
@@ -188,41 +212,41 @@ export function App() {
                 </>
               )}
 
-              <button
-                data-testid="nav-tools"
-                onClick={() => setView('TOOLS')}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  view === 'TOOLS'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Wrench className="h-3.5 w-3.5" />
-                Tools & KYC
-              </button>
-
-              <button
-                data-testid="nav-whatsapp"
-                onClick={() => setView('WHATSAPP')}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  view === 'WHATSAPP'
-                    ? 'bg-emerald-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                WhatsApp
-              </button>
+              {user && (
+                <button
+                  data-testid="nav-tools"
+                  onClick={() => setView('TOOLS')}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    view === 'TOOLS'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  Tools & KYC
+                </button>
+              )}
             </nav>
 
-            <button
-              data-testid="logout-btn"
-              onClick={handleLogout}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Logout
-            </button>
+            {user ? (
+              <button
+                data-testid="logout-btn"
+                onClick={handleLogout}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Logout
+              </button>
+            ) : (
+              <button
+                data-testid="login-open-btn"
+                onClick={() => setShowLoginModal(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Login
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -244,9 +268,10 @@ export function App() {
             onSelectClient={setSelectedClientId}
             orders={orders}
             onOrderChanged={loadAll}
+            onRequestLogin={() => setShowLoginModal(true)}
           />
         )}
-        {view === 'TOOLS' && (
+        {view === 'TOOLS' && user && (
           <ArihantToolsHub
             user={user}
             tick={market?.tick ?? null}
@@ -254,7 +279,7 @@ export function App() {
             selectedClientId={selectedClient?.id ?? ''}
           />
         )}
-        {view === 'DEALER' && user.role === 'ADMIN' && (
+        {view === 'DEALER' && user?.role === 'ADMIN' && (
           <DealerDesk
             scrips={scrips}
             quotes={market?.quotes ?? []}
@@ -265,15 +290,12 @@ export function App() {
             onRefresh={loadAll}
           />
         )}
-        {view === 'WHATSAPP' && (
-          <WhatsAppSimulator user={user} clients={clients} onOrderOrRateChanged={loadAll} />
-        )}
-        {view === 'RISK' && user.role === 'ADMIN' && (
+        {view === 'RISK' && user?.role === 'ADMIN' && (
           <RiskHedgeSuite clients={clients} tick={market?.tick ?? null} />
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Arihant-style one-thumb switching) */}
+      {/* Mobile Bottom Navigation Bar */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 flex items-center justify-around border-t border-slate-800 bg-slate-950/95 backdrop-blur py-2 px-1">
         <button
           onClick={() => setView('CLIENT')}
@@ -284,46 +306,49 @@ export function App() {
           <Store className="h-4 w-4" />
           <span>Rates</span>
         </button>
-        <button
-          onClick={() => setView('TOOLS')}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-            view === 'TOOLS' ? 'text-amber-400' : 'text-slate-400'
-          }`}
-        >
-          <Wrench className="h-4 w-4" />
-          <span>Tools & KYC</span>
-        </button>
-        {user.role === 'ADMIN' && (
+        {user ? (
           <>
             <button
-              onClick={() => setView('DEALER')}
+              onClick={() => setView('TOOLS')}
               className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-                view === 'DEALER' ? 'text-amber-400' : 'text-slate-400'
+                view === 'TOOLS' ? 'text-amber-400' : 'text-slate-400'
               }`}
             >
-              <LayoutDashboard className="h-4 w-4" />
-              <span>Desk</span>
+              <Wrench className="h-4 w-4" />
+              <span>Tools & KYC</span>
             </button>
-            <button
-              onClick={() => setView('RISK')}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-                view === 'RISK' ? 'text-sky-400' : 'text-slate-400'
-              }`}
-            >
-              <ShieldCheck className="h-4 w-4" />
-              <span>Risk</span>
-            </button>
+            {user.role === 'ADMIN' && (
+              <>
+                <button
+                  onClick={() => setView('DEALER')}
+                  className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+                    view === 'DEALER' ? 'text-amber-400' : 'text-slate-400'
+                  }`}
+                >
+                  <LayoutDashboard className="h-4 w-4" />
+                  <span>Desk</span>
+                </button>
+                <button
+                  onClick={() => setView('RISK')}
+                  className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+                    view === 'RISK' ? 'text-sky-400' : 'text-slate-400'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Risk</span>
+                </button>
+              </>
+            )}
           </>
+        ) : (
+          <button
+            onClick={() => setShowLoginModal(true)}
+            className="flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold text-amber-400"
+          >
+            <LogIn className="h-4 w-4" />
+            <span>Login</span>
+          </button>
         )}
-        <button
-          onClick={() => setView('WHATSAPP')}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-            view === 'WHATSAPP' ? 'text-emerald-400' : 'text-slate-400'
-          }`}
-        >
-          <MessageCircle className="h-4 w-4" />
-          <span>WhatsApp</span>
-        </button>
       </nav>
     </div>
   );
